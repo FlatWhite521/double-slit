@@ -1,0 +1,18 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+
+# 视频不入库，统一放 Release 附件
+*.mp4
+*.mov
+*.mkv
+
+# 系统
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# 编辑
+.idea/
+*.swp

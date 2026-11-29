@@ -1,0 +1,571 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>一个电子，能同时穿过两条缝吗？（演示短片源码）</title>
+<style>
+  html, body { margin: 0; background: #000; overflow: hidden; }
+  canvas { display: block; width: 1920px; height: 1080px; }
+  #hint { position: fixed; left: 16px; bottom: 12px; color: #8a96aa; font: 14px "Microsoft YaHei", sans-serif; }
+</style>
+</head>
+<body>
+<canvas id="film" width="1920" height="1080"></canvas>
+<div id="hint"></div>
+<script>
+/* ================================================================
+   电子双缝干涉演示短片
+   画面完全由 renderAt(t) 决定：同一时刻总是同一帧，便于逐帧导出视频。
+   直接用浏览器打开会实时播放；地址后加 ?export=1 时由导出脚本逐帧调用。
+   ================================================================ */
+(() => {
+const W = 1920, H = 1080;
+const cv = document.getElementById('film'), ctx = cv.getContext('2d');
+
+// ---------- 物理常量 ----------
+const h = 6.626e-34, me = 9.109e-31, qe = 1.602e-19;
+const lambdaOf = U => h / Math.sqrt(2 * me * qe * U);   // 德布罗意波长（非相对论）
+const D_SCREEN = 1.0;          // 缝到屏的距离 1 m
+const SLIT_A = 0.15e-6;        // 单缝宽度 0.15 μm
+const XR = 0.8e-3;             // 屏上显示范围 ±0.8 mm
+
+// ---------- 配色与字体 ----------
+const C = { bg: '#05070D', panel: '#0A1120', e: '#7FE8FF', amber: '#FFC25A', text: '#E8EEF6', dim: '#7D8BA3', red: '#FF5A4E', violet: '#9B7CFF' };
+const SANS = '"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif';
+const SERIF = '"Noto Serif CJK SC","Songti SC","SimSun",serif';
+const MATH = '"DejaVu Serif","Cambria Math","Times New Roman",serif';
+
+// ---------- 时间轴（与配音逐句对齐）----------
+const LINES = [
+  [0.6, 4.15, '每个电子打到屏上，都只会留下一个小小的亮点。'],
+  [5.4, 10.73, '光电效应告诉我们，光由一个个光子组成，频率太低，就打不出电子。'],
+  [11.6, 16.78, '德布罗意则提出，电子也是一种波，波长等于普朗克常量除以动量。'],
+  [17.3, 21.34, '现在，让电子一个一个地穿过双缝，每个落点都是随机的。'],
+  [22.3, 26.62, '可是电子越来越多，明暗相间的条纹，慢慢浮现了出来。'],
+  [27.7, 32.6, '这条曲线就是波函数模的平方，代表电子落在各处的概率密度。'],
+  [33.3, 37.99, '两条缝的波函数叠加，才有干涉；挡住一条缝，条纹就消失了。'],
+  [38.9, 43.48, '加速电压升高，波长变短，条纹变密；缝距变大，条纹也变密。'],
+  [44.5, 50.89, '单个电子的行为是随机的，大量电子的分布却由波函数决定。这就是波粒二象性。'],
+];
+const SHOTS = [
+  { t0: 0.0,  t1: 5.0,  draw: shotHook },
+  { t0: 5.0,  t1: 11.2, draw: shotPhoto,   label: '光的粒子性' },
+  { t0: 11.2, t1: 17.0, draw: shotDeBroglie, label: '电子的波动性' },
+  { t0: 17.0, t1: 22.0, draw: shotApparatus, label: '电子双缝实验' },
+  { t0: 22.0, t1: 27.4, draw: shotBuildup,  label: '电子双缝实验' },
+  { t0: 27.4, t1: 33.0, draw: shotPsi,      label: '概率波' },
+  { t0: 33.0, t1: 38.6, draw: shotBlock,    label: '为什么会有条纹' },
+  { t0: 38.6, t1: 44.2, draw: shotParams,   label: '条纹间距 Δx = Dλ / d' },
+  { t0: 44.2, t1: 51.4, draw: shotDuality },
+  { t0: 51.4, t1: 54.5, draw: shotEnd },
+];
+const DURATION = 54.5, XFADE = 0.5;
+
+// ---------- 工具函数 ----------
+const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
+const ease = u => { u = clamp(u); return u * u * (3 - 2 * u); };
+const easeOut = u => 1 - Math.pow(1 - clamp(u), 3);
+const lerp = (a, b, u) => a + (b - a) * u;
+const ramp = (t, a, b) => ease((t - a) / (b - a));
+function mulberry32(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+const rnd = mulberry32(20261127);
+const NMAX = 24000;
+const UX = new Float64Array(NMAX), UY = new Float64Array(NMAX);
+for (let i = 0; i < NMAX; i++) { UX[i] = rnd(); UY[i] = rnd(); }
+
+// ---------- 干涉强度与逆变换抽样 ----------
+// I(x) = cos²(π d x / λD) · sinc²(π a x / λD)，单缝时只有 sinc² 项
+function intensity(x, p) {
+  const lam = lambdaOf(p.U);
+  const b = Math.PI * SLIT_A * x / (lam * D_SCREEN);
+  const env = b === 0 ? 1 : Math.pow(Math.sin(b) / b, 2);
+  if (!p.two) return env;
+  const c = Math.cos(Math.PI * p.d * x / (lam * D_SCREEN));
+  return c * c * env;
+}
+const samplerCache = new Map();
+function sampler(p) {
+  const key = `${p.U.toFixed(3)}|${(p.d * 1e9).toFixed(2)}|${p.two}`;
+  if (samplerCache.has(key)) return samplerCache.get(key);
+  const N = 4000, xs = new Float64Array(N + 1), cdf = new Float64Array(N + 1);
+  let s = 0, Imax = 0;
+  for (let i = 0; i <= N; i++) {
+    xs[i] = -XR + 2 * XR * i / N;
+    const I = intensity(xs[i], p); Imax = Math.max(Imax, I);
+    if (i > 0) s += 0.5 * (I + intensity(xs[i - 1], p)) * (xs[i] - xs[i - 1]);
+    cdf[i] = s;
+  }
+  const inv = u => { // 二分查找求 x = F⁻¹(u)
+    const target = u * s; let lo = 0, hi = N;
+    while (hi - lo > 1) { const m = (lo + hi) >> 1; if (cdf[m] < target) lo = m; else hi = m; }
+    const f = (target - cdf[lo]) / Math.max(1e-30, cdf[hi] - cdf[lo]);
+    return xs[lo] + f * (xs[hi] - xs[lo]);
+  };
+  const out = { inv, total: s, Imax, p };
+  if (samplerCache.size > 400) samplerCache.clear();
+  samplerCache.set(key, out);
+  return out;
+}
+const P0 = { U: 100, d: 1.0e-6, two: true };   // 基准参数：100 V，缝距 1 μm
+
+// ---------- 绘图小工具 ----------
+function text(c, s, x, y, { size = 30, color = C.text, font = SANS, weight = 400, align = 'left', alpha = 1, italic = false, base = 'alphabetic' } = {}) {
+  c.save(); c.globalAlpha *= alpha; c.font = `${italic ? 'italic ' : ''}${weight} ${size}px ${font}`;
+  c.fillStyle = color; c.textAlign = align; c.textBaseline = base; c.fillText(s, x, y); c.restore();
+}
+function glowDot(c, x, y, r, color, alpha = 1) {
+  c.save(); c.globalAlpha *= alpha; c.globalCompositeOperation = 'lighter';
+  const g = c.createRadialGradient(x, y, 0, x, y, r * 4);
+  g.addColorStop(0, color); g.addColorStop(0.25, color + 'AA'); g.addColorStop(1, color + '00');
+  c.fillStyle = g; c.beginPath(); c.arc(x, y, r * 4, 0, Math.PI * 2); c.fill();
+  c.fillStyle = '#FFFFFF'; c.beginPath(); c.arc(x, y, r * 0.6, 0, Math.PI * 2); c.fill();
+  c.restore();
+}
+function gauge(c, x, y, w, label, value, vmin, vmax, unitText, color, alpha = 1) {
+  if (alpha <= 0) return;
+  c.save(); c.globalAlpha *= alpha;
+  text(c, label, x, y - 22, { size: 24, color: C.dim });
+  text(c, unitText, x + w, y - 22, { size: 26, color, weight: 600, align: 'right', font: SANS });
+  c.strokeStyle = 'rgba(255,255,255,0.18)'; c.lineWidth = 4; c.lineCap = 'round';
+  c.beginPath(); c.moveTo(x, y); c.lineTo(x + w, y); c.stroke();
+  const u = clamp((value - vmin) / (vmax - vmin));
+  c.strokeStyle = color; c.beginPath(); c.moveTo(x, y); c.lineTo(x + w * u, y); c.stroke();
+  c.fillStyle = C.bg; c.strokeStyle = color; c.lineWidth = 4;
+  c.beginPath(); c.arc(x + w * u, y, 11, 0, Math.PI * 2); c.fill(); c.stroke();
+  c.restore();
+}
+// 屏幕正视图：矩形区域 + 电子落点
+const SCR = { x: 313, y: 112, w: 1294, h: 776 };
+const xToPx = (x, r) => r.x + r.w / 2 + (x / XR) * (r.w / 2) * 0.9;
+function screenPanel(c, r, alpha = 1) {
+  c.save(); c.globalAlpha *= alpha;
+  c.fillStyle = C.panel; c.fillRect(r.x, r.y, r.w, r.h);
+  c.strokeStyle = 'rgba(127,232,255,0.18)'; c.lineWidth = 2; c.strokeRect(r.x + 1, r.y + 1, r.w - 2, r.h - 2);
+  c.restore();
+}
+function drawHits(c, r, p, n0, n1, { alpha = 1, flashFrom = -1, size = 2.2, xclip = null } = {}) {
+  const S = sampler(p);
+  c.save(); c.globalAlpha *= alpha; c.globalCompositeOperation = 'lighter';
+  c.fillStyle = 'rgba(140,232,255,0.55)';
+  if (xclip) { c.beginPath(); c.rect(xclip[0], r.y, xclip[1] - xclip[0], r.h); c.clip(); }
+  for (let i = n0; i < n1; i++) {
+    const px = xToPx(S.inv(UX[i]), r), py = r.y + 6 + UY[i] * (r.h - 12);
+    c.fillRect(px - size / 2, py - size / 2, size, size);
+  }
+  c.restore();
+  if (flashFrom >= 0) for (let i = Math.max(n0, flashFrom); i < n1; i++) {
+    const px = xToPx(S.inv(UX[i]), r), py = r.y + 6 + UY[i] * (r.h - 12);
+    glowDot(c, px, py, 3, '#7FE8FF', 0.8);
+  }
+}
+function chapter(c, label, lt, dur) {
+  if (!label) return;
+  const a = ramp(lt, 0.15, 0.6) * (1 - ramp(lt, dur - 0.5, dur));
+  c.save(); c.globalAlpha = a;
+  c.fillStyle = C.amber; c.fillRect(80, 66, 4, 34);
+  text(c, label, 100, 94, { size: 28, color: C.text, weight: 500 });
+  c.restore();
+}
+function formula(c, s, x, y, size, alpha = 1, color = C.text, align = 'left') {
+  text(c, s, x, y, { size, color, font: MATH, italic: true, align, alpha });
+}
+
+// ================= 镜头 1：开场，亮点一个个出现 =================
+const HOOK_TIMES = [0.55, 1.25, 1.8, 2.25, 2.6, 2.9, 3.15, 3.38, 3.58, 3.76, 3.92, 4.06, 4.18, 4.3];
+function shotHook(c, lt, dur) {
+  const z = lerp(1.0, 1.06, lt / dur);
+  c.save(); c.translate(W / 2, H / 2); c.scale(z, z); c.translate(-W / 2, -H / 2);
+  screenPanel(c, SCR, 0.35 + 0.25 * ramp(lt, 0, 1.5));
+  const S = sampler(P0);
+  HOOK_TIMES.forEach((tt, i) => {
+    if (lt < tt) return;
+    const px = xToPx(S.inv(UX[i]), SCR), py = SCR.y + 6 + UY[i] * (SCR.h - 12);
+    const age = lt - tt;
+    glowDot(c, px, py, 3.2, '#7FE8FF', 0.55 + 0.45 * Math.exp(-age * 3));
+    if (age < 0.6) { c.save(); c.strokeStyle = `rgba(127,232,255,${0.6 * (1 - age / 0.6)})`; c.lineWidth = 2; c.beginPath(); c.arc(px, py, 6 + age * 90, 0, Math.PI * 2); c.stroke(); c.restore(); }
+  });
+  c.restore();
+}
+
+// ================= 镜头 2：光电效应 =================
+function shotPhoto(c, lt, dur) {
+  const z = lerp(1.0, 1.04, lt / dur);
+  c.save(); c.translate(W / 2, H / 2); c.scale(z, z); c.translate(-W / 2, -H / 2);
+  // 金属板
+  const mx = 1180, my = 250, mw = 70, mh = 560;
+  const g = c.createLinearGradient(mx, 0, mx + mw, 0);
+  g.addColorStop(0, '#3A4558'); g.addColorStop(0.4, '#8C9AB0'); g.addColorStop(1, '#2A3242');
+  c.fillStyle = g; c.fillRect(mx, my, mw, mh);
+  text(c, '金属板', mx + mw / 2, my + mh + 44, { size: 26, color: C.dim, align: 'center' });
+  // 频率：先低于截止频率，再升高
+  const nuU = ramp(lt, 2.6, 3.4);                         // 0 → 1
+  const nu = lerp(4.2, 7.5, nuU);                         // ×10¹⁴ Hz
+  const nu0 = 5.5;
+  const col = nuU < 0.5 ? C.red : C.violet;
+  const above = nu > nu0;
+  // 光子：从左上方射来的波包
+  const rate = 4.2, travel = 1.1;
+  for (let k = 0; k < 40; k++) {
+    const te = k / rate - 0.2; const age = lt - te;
+    if (age < 0 || age > travel + 0.6) continue;
+    const yk = my + 60 + ((k * 137) % 440);
+    const sx = 260, sy = yk - 260, ex = mx - 4, ey = yk;
+    const u = clamp(age / travel);
+    const px = lerp(sx, ex, u), py = lerp(sy, ey, u);
+    const nuk = lerp(4.2, 7.5, ramp(te + travel, 2.6, 3.4));
+    const ck = nuk > nu0 ? C.violet : C.red;
+    if (u < 1) {
+      // 小波包
+      c.save(); c.translate(px, py); c.rotate(Math.atan2(ey - sy, ex - sx));
+      c.strokeStyle = ck; c.lineWidth = 3; c.globalCompositeOperation = 'lighter';
+      c.beginPath();
+      const lamPx = 60 / nuk * 4.2 * 0.55;
+      for (let s = -40; s <= 40; s += 2) { const a = 10 * Math.exp(-s * s / 500); const yy = a * Math.sin(2 * Math.PI * s / lamPx - age * 30); s === -40 ? c.moveTo(s, yy) : c.lineTo(s, yy); }
+      c.stroke(); c.restore();
+    } else if (nuk > nu0) {
+      // 打出光电子
+      const a2 = age - travel, ang = Math.PI + 0.5 * Math.sin(k * 2.3);
+      const dist = 520 * easeOut(a2 / 0.6);
+      glowDot(c, ex + Math.cos(ang) * dist, ey + Math.sin(ang) * dist * 0.6, 3.5, '#7FE8FF', 1 - clamp((a2 - 0.4) / 0.2));
+    } else {
+      c.save(); c.globalAlpha = 0.6 * (1 - (age - travel) / 0.6); glowDot(c, ex, ey, 3, ck, 1); c.restore();
+    }
+  }
+  // 频率刻度与说明
+  gauge(c, 120, 900, 520, '入射光频率 ν', nu, 4, 8, `${nu.toFixed(1)}×10¹⁴ Hz`, col, ramp(lt, 0.3, 0.8));
+  const nx = 120 + 520 * (nu0 - 4) / 4;
+  c.save(); c.globalAlpha = ramp(lt, 0.3, 0.8); c.strokeStyle = C.amber; c.lineWidth = 2; c.setLineDash([6, 6]);
+  c.beginPath(); c.moveTo(nx, 870); c.lineTo(nx, 930); c.stroke(); c.restore();
+  text(c, '截止频率 ν₀', nx, 960, { size: 22, color: C.amber, align: 'center', alpha: ramp(lt, 0.3, 0.8) });
+  text(c, above ? 'ν > ν₀：立刻打出光电子' : 'ν < ν₀：光再强也打不出电子', 760, 912, { size: 28, color: above ? C.e : C.red, weight: 500, alpha: ramp(lt, 0.6, 1.1) });
+  formula(c, 'E = hν', 1500, 200, 64, ramp(lt, 1.2, 1.9), C.text, 'left');
+  text(c, '每个光子的能量', 1502, 246, { size: 24, color: C.dim, alpha: ramp(lt, 1.4, 2.1) });
+  c.restore();
+}
+
+// ================= 镜头 3：德布罗意波 =================
+function shotDeBroglie(c, lt, dur) {
+  const z = lerp(1.03, 1.0, lt / dur);
+  c.save(); c.translate(W / 2, H / 2); c.scale(z, z); c.translate(-W / 2, -H / 2);
+  const U = lerp(50, 400, ramp(lt, 2.8, 5.0));
+  const lam = lambdaOf(U);
+  const lamPx = 110 * Math.sqrt(50 / U) * 1.0;          // 画面波长 ∝ 1/√U
+  const morph = ramp(lt, 0.4, 1.6);
+  const xc = lerp(560, 1060, lt / dur), yc = 470;
+  // 波包
+  c.save(); c.globalCompositeOperation = 'lighter';
+  const sig = lerp(10, 150, morph);
+  for (const pass of [{ w: 10, a: 0.12 }, { w: 3, a: 0.95 }]) {
+    c.strokeStyle = `rgba(127,232,255,${pass.a * morph})`; c.lineWidth = pass.w; c.beginPath();
+    for (let x = xc - 420; x <= xc + 420; x += 2) {
+      const env = Math.exp(-Math.pow(x - xc, 2) / (2 * sig * sig));
+      const y = yc - 110 * env * Math.cos(2 * Math.PI * (x - xc) / lamPx - lt * 9);
+      x === xc - 420 ? c.moveTo(x, y) : c.lineTo(x, y);
+    }
+    c.stroke();
+  }
+  // 包络虚线
+  c.strokeStyle = `rgba(127,232,255,${0.25 * morph})`; c.lineWidth = 1.5; c.setLineDash([5, 7]);
+  for (const sgn of [1, -1]) { c.beginPath(); for (let x = xc - 420; x <= xc + 420; x += 4) { const y = yc - sgn * 110 * Math.exp(-Math.pow(x - xc, 2) / (2 * sig * sig)); x === xc - 420 ? c.moveTo(x, y) : c.lineTo(x, y); } c.stroke(); }
+  c.restore();
+  glowDot(c, xc, yc, lerp(9, 2, morph), '#7FE8FF', 1 - 0.85 * morph);
+  // 一个波长的标尺
+  const la = ramp(lt, 1.6, 2.2);
+  if (la > 0) {
+    const ph = (lt * 9) / (2 * Math.PI) * lamPx;
+    let x1 = xc + ((ph % lamPx) + lamPx) % lamPx - lamPx; // 一个波峰
+    while (x1 < xc - lamPx * 0.6) x1 += lamPx;
+    c.save(); c.globalAlpha = la; c.strokeStyle = C.amber; c.lineWidth = 2;
+    c.beginPath(); c.moveTo(x1, 300); c.lineTo(x1, 330); c.moveTo(x1 + lamPx, 300); c.lineTo(x1 + lamPx, 330); c.moveTo(x1, 315); c.lineTo(x1 + lamPx, 315); c.stroke(); c.restore();
+    formula(c, 'λ', x1 + lamPx / 2, 292, 40, la, C.amber, 'center');
+  }
+  // 公式
+  formula(c, 'λ = h / p', 160, 250, 70, ramp(lt, 1.0, 1.7));
+  formula(c, '= h / √(2meU)', 210, 340, 52, ramp(lt, 2.4, 3.0), C.dim);
+  gauge(c, 120, 900, 520, '加速电压 U', U, 50, 400, `${U.toFixed(0)} V`, C.amber, ramp(lt, 2.2, 2.7));
+  text(c, `λ = ${(lam * 1e9).toFixed(3)} nm`, 760, 912, { size: 32, color: C.e, font: MATH, alpha: ramp(lt, 2.2, 2.7) });
+  c.restore();
+}
+
+// ================= 镜头 4：三维实验装置，电子一个个飞过 =================
+const HITS4 = 60;
+const hitTime4 = k => 0.9 + 3.7 * Math.pow(k / HITS4, 0.62);   // 第 k 个电子打到屏上的时刻（镜头内时间）
+function camAt(lt, dur) {
+  const s = ease(lt / dur);
+  const P0c = [-11, 4.2, -1.5], P1c = [-17, 2.5, 24], P2c = [0, 0, 28.5];
+  const b = (i) => (1 - s) * (1 - s) * P0c[i] + 2 * s * (1 - s) * P1c[i] + s * s * P2c[i];
+  const tz = lerp(9, 20, s);
+  return { pos: [b(0), b(1), b(2)], tgt: [0, 0, tz] };
+}
+function makeProj(cam, F) {
+  const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+  const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const norm = a => { const l = Math.hypot(...a); return [a[0] / l, a[1] / l, a[2] / l]; };
+  const f = norm(sub(cam.tgt, cam.pos)), r = norm(cross([0, 1, 0], f)), u = cross(f, r);
+  return p => { const d = sub(p, cam.pos); const zc = dot(d, f); return { x: W / 2 + F * dot(d, r) / zc, y: H / 2 - 30 - F * dot(d, u) / zc, z: zc }; };
+}
+function poly(c, pr, pts, fill, stroke) {
+  const q = pts.map(pr); if (q.some(p => p.z < 0.2)) return;
+  c.beginPath(); q.forEach((p, i) => i ? c.lineTo(p.x, p.y) : c.moveTo(p.x, p.y)); c.closePath();
+  if (fill) { c.fillStyle = fill; c.fill(); } if (stroke) { c.strokeStyle = stroke; c.lineWidth = 1.5; c.stroke(); }
+}
+const X3 = x => -x / XR * 4.5;      // 屏上位置 → 三维坐标（从屏背面看时左右翻转）
+function shotApparatus(c, lt, dur) {
+  const pr = makeProj(camAt(lt, dur), 1100);
+  const SZ = 20, PZ = 10, sx = 0.6, sw = 0.25;
+  const S = sampler(P0);
+  const drawScreen = () => {
+    poly(c, pr, [[-5, -3, SZ], [5, -3, SZ], [5, 3, SZ], [-5, 3, SZ]], 'rgba(10,17,32,0.96)', 'rgba(127,232,255,0.35)');
+    c.save(); c.globalCompositeOperation = 'lighter';
+    for (let k = 0; k < HITS4; k++) {
+      const th = hitTime4(k); if (lt < th) continue;
+      const p = pr([X3(S.inv(UX[k])), -3 + 0.08 + UY[k] * 5.84, SZ - 0.01]);
+      if (p.z < 0.2) continue;
+      glowDot(c, p.x, p.y, 2.4, '#7FE8FF', 0.6 + 0.4 * Math.exp(-(lt - th) * 4));
+    }
+    c.restore();
+  };
+  const plate = (x0, x1) => poly(c, pr, [[x0, -3, PZ], [x1, -3, PZ], [x1, 3, PZ], [x0, 3, PZ]], 'rgba(58,69,88,0.92)', 'rgba(160,175,200,0.5)');
+  const drawPlate = () => { plate(-4, -sx - sw / 2); plate(-sx + sw / 2, sx - sw / 2); plate(sx + sw / 2, 4); };
+  const drawGun = () => {
+    poly(c, pr, [[-0.8, -0.8, -1.5], [0.8, -0.8, -1.5], [0.8, 0.8, -1.5], [-0.8, 0.8, -1.5]], '#1A2232', 'rgba(160,175,200,0.5)');
+    poly(c, pr, [[-0.8, 0.8, -1.5], [0.8, 0.8, -1.5], [0.8, 0.8, 0.5], [-0.8, 0.8, 0.5]], '#2A3446', 'rgba(160,175,200,0.4)');
+    poly(c, pr, [[-0.8, -0.8, 0.5], [0.8, -0.8, 0.5], [0.8, 0.8, 0.5], [-0.8, 0.8, 0.5]], '#222B3C', 'rgba(160,175,200,0.5)');
+  };
+  // 按与相机的距离从远到近绘制
+  [[pr([0, 0, SZ]).z, drawScreen], [pr([0, 0, PZ]).z, drawPlate], [pr([0, 0, -0.5]).z, drawGun]]
+    .sort((p, q) => q[0] - p[0]).forEach(it => it[1]());
+  // 飞行中的电子：到缝前是一个亮点，过缝后从两条缝各发出一组波前
+  for (let k = 0; k < HITS4; k++) {
+    const th = hitTime4(k), t0 = th - 0.95, age = lt - t0;
+    if (age < 0 || age > 0.95) continue;
+    if (age < 0.5) {
+      const p = pr([0, 0, lerp(0.5, PZ, age / 0.5)]); if (p.z > 0.2) glowDot(c, p.x, p.y, 3, '#7FE8FF', 1);
+    } else {
+      const rr = (age - 0.5) / 0.45 * 10.5;
+      c.save(); c.globalCompositeOperation = 'lighter'; c.strokeStyle = `rgba(127,232,255,${0.5 * (1 - (age - 0.5) / 0.45)})`; c.lineWidth = 2;
+      for (const s0 of [-sx, sx]) {
+        c.beginPath(); let first = true;
+        for (let a = -1.25; a <= 1.25; a += 0.05) {
+          const p = pr([s0 + rr * Math.sin(a), 0, PZ + rr * Math.cos(a)]);
+          if (p.z < 0.2 || PZ + rr * Math.cos(a) > SZ) { first = true; continue; }
+          first ? c.moveTo(p.x, p.y) : c.lineTo(p.x, p.y); first = false;
+        }
+        c.stroke();
+      }
+      c.restore();
+    }
+  }
+  // 标注（只在侧视阶段显示）
+  const la = 1 - ramp(lt, 2.4, 3.0);
+  if (la > 0) {
+    const lab = (pt, s) => { const p = pr(pt); if (p.z > 0.2) text(c, s, p.x, p.y, { size: 24, color: C.dim, align: 'center', alpha: la * ramp(lt, 0.2, 0.7) }); };
+    lab([0, -1.6, -0.5], '电子枪'); lab([0, -3.6, PZ], '双缝'); lab([0, -3.6, SZ], '探测屏');
+  }
+  const n = Array.from({ length: HITS4 }, (_, k) => hitTime4(k)).filter(x => x <= lt).length;
+  counter(c, n, ramp(lt, 0.8, 1.2));
+}
+function counter(c, n, alpha) {
+  text(c, '电子数', 1620, 94, { size: 24, color: C.dim, align: 'right', alpha });
+  text(c, n.toLocaleString('en-US'), 1840, 96, { size: 40, color: C.e, align: 'right', font: MATH, alpha });
+}
+
+// ================= 镜头 5：条纹逐渐浮现 =================
+const N5 = 20000;
+const count5 = (lt, dur) => Math.round(HITS4 * Math.exp(Math.log(N5 / HITS4) * ease(clamp((lt - 0.3) / (dur - 1.0)))));
+function shotBuildup(c, lt, dur) {
+  const z = lerp(1.0, 0.97, ease(lt / dur));
+  c.save(); c.translate(W / 2, H / 2 - 30); c.scale(z, z); c.translate(-W / 2, -H / 2 + 30);
+  screenPanel(c, SCR);
+  const n = count5(lt, dur);
+  drawHits(c, SCR, P0, 0, n, { size: n > 3000 ? 1.8 : 2.4 });
+  c.restore();
+  counter(c, n, 1);
+}
+
+// ================= 镜头 6：|ψ|² 与统计直方图 =================
+function shotPsi(c, lt, dur) {
+  screenPanel(c, SCR);
+  const dim = lerp(1, 0.55, ramp(lt, 0.3, 1.2));
+  drawHits(c, SCR, P0, 0, N5, { alpha: dim, size: 1.8 });
+  const S = sampler(P0), bins = 162, counts = new Float64Array(bins);
+  for (let i = 0; i < N5; i++) { const b = Math.floor((S.inv(UX[i]) + XR) / (2 * XR) * bins); if (b >= 0 && b < bins) counts[b]++; }
+  const binW = 2 * XR / bins, expMax = N5 * S.Imax * binW / S.total;
+  const base = SCR.y + SCR.h - 20, Hh = 560, ha = ramp(lt, 0.6, 1.6);
+  const x0 = xToPx(-XR, SCR), x1 = xToPx(XR, SCR), bw = (x1 - x0) / bins;
+  c.save(); c.globalAlpha = 0.55 * ha; c.fillStyle = '#3E8FB0';
+  for (let b = 0; b < bins; b++) { const hgt = counts[b] / expMax * Hh * ha; c.fillRect(x0 + b * bw + 0.5, base - hgt, bw - 1, hgt); }
+  c.restore();
+  // |ψ|² 曲线从左往右画出
+  const cu = ramp(lt, 1.4, 3.2);
+  if (cu > 0) {
+    c.save(); c.beginPath(); c.rect(x0 - 4, 0, (x1 - x0) * cu + 8, H); c.clip();
+    c.strokeStyle = C.amber; c.lineWidth = 4; c.shadowColor = C.amber; c.shadowBlur = 12; c.beginPath();
+    for (let px = x0; px <= x1; px += 2) { const x = -XR + (px - x0) / (x1 - x0) * 2 * XR; const y = base - intensity(x, P0) / S.Imax * Hh; px === x0 ? c.moveTo(px, y) : c.lineTo(px, y); }
+    c.stroke(); c.restore();
+  }
+  formula(c, '|ψ(x)|²', 1450, 230, 60, ramp(lt, 2.0, 2.6), C.amber);
+  text(c, '= 电子落在 x 处的概率密度', 1452, 280, { size: 26, color: C.text, alpha: ramp(lt, 2.3, 2.9), align: 'left' });
+  text(c, '柱子：实际落点统计', 340, 160, { size: 24, color: '#7CC6E0', alpha: ramp(lt, 0.9, 1.4) });
+  counter(c, N5, 1 - ramp(lt, 0, 0.6));
+}
+
+// ================= 镜头 7：双缝 vs 挡住一条缝 =================
+function shotBlock(c, lt, dur) {
+  const L = { x: 120, y: 200, w: 800, h: 620 }, R = { x: 1000, y: 200, w: 800, h: 620 };
+  const slide = easeOut(lt / 0.7);
+  c.save(); c.translate((1 - slide) * -60, 0); c.globalAlpha = slide;
+  screenPanel(c, L); drawHits(c, L, P0, 0, 9000, { size: 1.7 });
+  c.restore();
+  c.save(); c.translate((1 - slide) * 60, 0); c.globalAlpha = slide;
+  screenPanel(c, R);
+  const n = Math.round(9000 * ease(clamp((lt - 1.6) / 2.6)));
+  drawHits(c, R, { ...P0, two: false }, 0, n, { size: 1.7 });
+  c.restore();
+  // 缝的示意
+  const slitIcon = (cx, y, blocked, a) => {
+    c.save(); c.globalAlpha = a; c.fillStyle = '#5A667A';
+    c.fillRect(cx - 120, y, 240, 10);
+    c.fillStyle = C.bg; c.fillRect(cx - 34, y, 14, 10); c.fillRect(cx + 20, y, 14, 10);
+    if (blocked) { c.fillStyle = C.red; c.fillRect(cx + 16, y - 6, 22, 22); }
+    c.restore();
+  };
+  slitIcon(L.x + L.w / 2, 150, false, slide);
+  slitIcon(R.x + R.w / 2, 150, ramp(lt, 1.0, 1.4) > 0.5, slide);
+  text(c, '两条缝都打开', L.x + L.w / 2, 128, { size: 28, color: C.text, align: 'center', alpha: slide });
+  text(c, ramp(lt, 1.0, 1.4) > 0.5 ? '挡住一条缝' : '两条缝都打开', R.x + R.w / 2, 128, { size: 28, color: ramp(lt, 1.0, 1.4) > 0.5 ? C.red : C.text, align: 'center', alpha: slide });
+  formula(c, '|ψ₁ + ψ₂|²', L.x + L.w / 2, 900, 46, ramp(lt, 0.8, 1.4), C.amber, 'center');
+  text(c, '叠加后出现干涉条纹', L.x + L.w / 2, 948, { size: 24, color: C.dim, align: 'center', alpha: ramp(lt, 0.9, 1.5) });
+  formula(c, '|ψ₁|²', R.x + R.w / 2, 900, 46, ramp(lt, 2.6, 3.2), C.amber, 'center');
+  text(c, '只剩单缝衍射，干涉条纹消失', R.x + R.w / 2, 948, { size: 24, color: C.dim, align: 'center', alpha: ramp(lt, 2.7, 3.3) });
+}
+
+// ================= 镜头 8：调参（加速电压 U、缝距 d）=================
+function paramsAt8(lt) {
+  return { U: lerp(100, 400, ramp(lt, 0.4, 2.4)), d: lerp(1.0e-6, 2.0e-6, ramp(lt, 3.0, 5.0)), two: true };
+}
+function shotParams(c, lt, dur) {
+  const p = paramsAt8(lt);
+  const R = { x: 313, y: 150, w: 1294, h: 600 };
+  screenPanel(c, R); drawHits(c, R, p, 0, 12000, { size: 1.7 });
+  const lam = lambdaOf(p.U), dx = D_SCREEN * lam / p.d;
+  gauge(c, 313, 860, 560, '加速电压 U', p.U, 50, 450, `${p.U.toFixed(0)} V`, C.amber, ramp(lt, 0, 0.4));
+  gauge(c, 1047, 860, 560, '缝间距 d', p.d * 1e6, 0.5, 2.5, `${(p.d * 1e6).toFixed(2)} μm`, C.amber, ramp(lt, 0, 0.4));
+  text(c, `λ = ${(lam * 1e12).toFixed(1)} pm`, 313, 950, { size: 30, color: C.e, font: MATH, alpha: ramp(lt, 0, 0.4) });
+  text(c, `Δx = Dλ / d = ${(dx * 1e6).toFixed(1)} μm`, 1607, 950, { size: 30, color: C.e, font: MATH, align: 'right', alpha: ramp(lt, 0, 0.4) });
+  // 条纹间距标尺
+  const xa = xToPx(0, R), xb = xToPx(dx, R);
+  c.save(); c.strokeStyle = C.amber; c.lineWidth = 2; c.beginPath();
+  c.moveTo(xa, R.y - 14); c.lineTo(xa, R.y - 30); c.moveTo(xb, R.y - 14); c.lineTo(xb, R.y - 30); c.moveTo(xa, R.y - 22); c.lineTo(xb, R.y - 22); c.stroke(); c.restore();
+  formula(c, 'Δx', (xa + xb) / 2, R.y - 40, 28, 1, C.amber, 'center');
+}
+
+// ================= 镜头 9：波粒二象性 =================
+function shotDuality(c, lt, dur) {
+  const z = lerp(1.0, 0.94, ease(lt / dur));
+  c.save(); c.translate(W / 2, H / 2 - 40); c.scale(z, z); c.translate(-W / 2, -H / 2 + 40);
+  screenPanel(c, SCR);
+  const split = SCR.x + SCR.w / 2;
+  const reveal = ramp(lt, 0.4, 2.0);
+  // 左半：一个个粒子
+  drawHits(c, SCR, P0, 0, N5, { size: 1.8, xclip: [SCR.x, split] });
+  // 右半：连续的 |ψ|² 光带
+  const S = sampler(P0);
+  c.save(); c.beginPath(); c.rect(split, SCR.y, (SCR.x + SCR.w - split), SCR.h); c.clip();
+  c.globalAlpha = reveal;
+  for (let px = split; px < SCR.x + SCR.w; px++) {
+    const x = (px - (SCR.x + SCR.w / 2)) / (SCR.w / 2 * 0.9) * XR;
+    const I = Math.abs(x) <= XR ? intensity(x, P0) / S.Imax : 0;
+    c.fillStyle = `rgba(127,232,255,${Math.pow(I, 0.8) * 0.85})`; c.fillRect(px, SCR.y + 2, 1, SCR.h - 4);
+  }
+  c.restore();
+  c.save(); c.globalAlpha = reveal; c.strokeStyle = 'rgba(255,255,255,0.6)'; c.lineWidth = 2;
+  c.beginPath(); c.moveTo(split, SCR.y - 20); c.lineTo(split, SCR.y + SCR.h + 20); c.stroke(); c.restore();
+  text(c, '粒子：每次一个点', SCR.x + SCR.w / 4, SCR.y - 30, { size: 30, color: C.text, align: 'center', alpha: reveal });
+  text(c, '波：概率的分布', SCR.x + SCR.w * 3 / 4, SCR.y - 30, { size: 30, color: C.text, align: 'center', alpha: reveal });
+  c.restore();
+  // 标题
+  const ta = ramp(lt, 4.6, 5.6);
+  if (ta > 0) {
+    c.save(); c.globalAlpha = ta * 0.75; c.fillStyle = C.bg; c.fillRect(0, 380, W, 230); c.restore();
+    text(c, '波粒二象性', W / 2, 530, { size: 120, color: C.text, font: SERIF, weight: 700, align: 'center', alpha: ta });
+  }
+}
+
+// ================= 片尾 =================
+function shotEnd(c, lt, dur) {
+  const a = ramp(lt, 0.5, 1.1);
+  text(c, '一个电子，能同时穿过两条缝吗？', W / 2, 470, { size: 72, color: C.text, font: SERIF, weight: 700, align: 'center', alpha: a });
+  text(c, '它的波函数同时通过两条缝；它被探测到时，只是屏上的一个点。', W / 2, 560, { size: 32, color: C.dim, align: 'center', alpha: ramp(lt, 0.8, 1.4) });
+  text(c, '大学物理  量子物理演示', W / 2, 660, { size: 26, color: C.amber, align: 'center', alpha: ramp(lt, 1.0, 1.6) });
+}
+
+// ---------- 合成：转场、暗角、颗粒、字幕 ----------
+const layerA = document.createElement('canvas'), layerB = document.createElement('canvas');
+layerA.width = layerB.width = W; layerA.height = layerB.height = H;
+const grain = document.createElement('canvas'); grain.width = grain.height = 256;
+{ const g = grain.getContext('2d'), im = g.createImageData(256, 256), r2 = mulberry32(7);
+  for (let i = 0; i < im.data.length; i += 4) { const v = r2() * 255; im.data[i] = im.data[i + 1] = im.data[i + 2] = v; im.data[i + 3] = 14; }
+  g.putImageData(im, 0, 0); }
+
+function renderShot(layer, sh, t) {
+  const c = layer.getContext('2d');
+  c.setTransform(1, 0, 0, 1, 0, 0); c.globalAlpha = 1; c.globalCompositeOperation = 'source-over';
+  c.fillStyle = C.bg; c.fillRect(0, 0, W, H);
+  const lt = t - sh.t0, dur = sh.t1 - sh.t0;
+  sh.draw(c, lt, dur);
+  chapter(c, sh.label, lt, dur);
+}
+function subtitle(c, t) {
+  const L = LINES.find(l => t >= l[0] - 0.05 && t < l[1] + 0.35);
+  if (!L) return;
+  const a = clamp((t - L[0] + 0.05) / 0.2) * clamp((L[1] + 0.35 - t) / 0.2);
+  c.save(); c.font = `500 36px ${SANS}`; const w = c.measureText(L[2]).width;
+  c.globalAlpha = a * 0.55; c.fillStyle = '#000'; c.fillRect(W / 2 - w / 2 - 24, 984, w + 48, 58); c.restore();
+  text(c, L[2], W / 2, 1025, { size: 36, color: '#FFFFFF', weight: 500, align: 'center', alpha: a });
+}
+window.renderAt = function (t) {
+  t = clamp(t, 0, DURATION - 1e-6);
+  const i = SHOTS.findIndex(s => t >= s.t0 && t < s.t1);
+  const sh = SHOTS[i];
+  renderShot(layerA, sh, t);
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+  ctx.drawImage(layerA, 0, 0);
+  // 与上一个镜头交叉淡化
+  if (i > 0 && t - sh.t0 < XFADE) {
+    const prev = SHOTS[i - 1];
+    renderShot(layerB, prev, Math.min(prev.t1 - 1e-3, t));
+    ctx.globalAlpha = 1 - ease((t - sh.t0) / XFADE); ctx.drawImage(layerB, 0, 0); ctx.globalAlpha = 1;
+  }
+  // 暗角
+  const vg = ctx.createRadialGradient(W / 2, H / 2, H * 0.35, W / 2, H / 2, H * 0.95);
+  vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(0,0,0,0.55)');
+  ctx.fillStyle = vg; ctx.fillRect(0, 0, W, H);
+  // 胶片颗粒（随帧变化但可复现）
+  const f = Math.floor(t * 30), ox = (f * 97) % 256, oy = (f * 61) % 256;
+  ctx.save(); ctx.translate(-ox, -oy); ctx.fillStyle = ctx.createPattern(grain, 'repeat'); ctx.fillRect(0, 0, W + 256, H + 256); ctx.restore();
+  // 淡入淡出
+  const fade = Math.min(clamp(t / 0.4), clamp((DURATION - t) / 0.6));
+  if (fade < 1) { ctx.fillStyle = `rgba(0,0,0,${1 - fade})`; ctx.fillRect(0, 0, W, H); }
+  subtitle(ctx, t);
+};
+
+// 供导出脚本读取：时长、字幕、需要配“滴”声的落点时刻
+const hitSounds = HOOK_TIMES.map(x => x).concat(Array.from({ length: 24 }, (_, k) => SHOTS[3].t0 + hitTime4(k)));
+window.FILM = { duration: DURATION, lines: LINES, hitSounds };
+
+// 直接打开时实时播放
+if (!new URLSearchParams(location.search).has('export')) {
+  const fit = () => { const s = Math.min(innerWidth / W, innerHeight / H); cv.style.width = W * s + 'px'; cv.style.height = H * s + 'px'; cv.style.margin = `${(innerHeight - H * s) / 2}px auto 0`; };
+  fit(); addEventListener('resize', fit);
+  document.getElementById('hint').textContent = '点击画面重新播放';
+  let start = performance.now();
+  cv.onclick = () => { start = performance.now(); };
+  const loop = now => { renderAt(((now - start) / 1000) % DURATION); requestAnimationFrame(loop); };
+  requestAnimationFrame(loop);
+} else { document.getElementById('hint').remove(); renderAt(0); }
+})();
+</script>
+</body>
+</html>

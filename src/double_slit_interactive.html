@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>电子双缝干涉：交互实验</title>
+<style>
+  :root { --bg: #05070D; --panel: #0A1120; --e: #7FE8FF; --amber: #FFC25A; --text: #E8EEF6; --dim: #7D8BA3; --rule: #1C2840; }
+  * { box-sizing: border-box; margin: 0; }
+  body { background: var(--bg); color: var(--text); font-family: "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", sans-serif; min-height: 100vh; display: grid; grid-template-columns: minmax(0, 1fr) 360px; }
+  @media (max-width: 900px) { body { grid-template-columns: 1fr; } }
+  main { padding: 28px 28px 20px; display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+  h1 { font-size: 26px; font-weight: 600; }
+  .sub { color: var(--dim); font-size: 15px; margin-top: 4px; }
+  canvas { width: 100%; height: auto; display: block; background: var(--panel); border: 1px solid var(--rule); border-radius: 4px; }
+  .stats { display: flex; gap: 32px; flex-wrap: wrap; font-size: 15px; color: var(--dim); }
+  .stats b { display: block; font: italic 22px "Cambria Math", "Times New Roman", "DejaVu Serif", serif; color: var(--e); margin-top: 2px; }
+  aside { border-left: 1px solid var(--rule); padding: 28px 24px; display: flex; flex-direction: column; gap: 22px; }
+  .ctl label { display: flex; justify-content: space-between; font-size: 16px; }
+  .ctl label span { color: var(--amber); font-weight: 600; }
+  .ctl p { font-size: 13px; color: var(--dim); margin-top: 4px; }
+  input[type=range] { width: 100%; accent-color: var(--amber); margin-top: 8px; }
+  .seg { display: flex; border: 1px solid var(--rule); border-radius: 6px; overflow: hidden; }
+  .seg button { flex: 1; }
+  button { font: inherit; font-size: 15px; padding: 9px 14px; background: transparent; color: var(--text); border: 1px solid var(--rule); border-radius: 6px; cursor: pointer; }
+  .seg button { border: 0; border-radius: 0; }
+  .seg button[aria-pressed=true] { background: var(--amber); color: #111; font-weight: 600; }
+  button:focus-visible, input:focus-visible { outline: 2px solid var(--e); outline-offset: 2px; }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; }
+  .check { display: flex; gap: 8px; align-items: center; font-size: 15px; }
+  .note { font-size: 13px; color: var(--dim); line-height: 1.7; border-top: 1px solid var(--rule); padding-top: 16px; }
+</style>
+</head>
+<body>
+<main>
+  <div>
+    <h1>电子双缝干涉：交互实验</h1>
+    <div class="sub">电子一个一个打到探测屏上。调节参数后，新落下的电子按新的概率分布出现。</div>
+  </div>
+  <canvas id="cv" width="1400" height="720" aria-label="探测屏上的电子落点"></canvas>
+  <div class="stats">
+    <div>已探测电子数<b id="sN">0</b></div>
+    <div>德布罗意波长 λ = h/√(2meU)<b id="sL"></b></div>
+    <div>条纹间距 Δx = Dλ/d<b id="sDx"></b></div>
+  </div>
+</main>
+<aside aria-label="实验参数">
+  <div class="ctl"><label for="U">加速电压 U <span id="vU"></span></label><input id="U" type="range" min="50" max="500" step="10" value="100"><p>U 越大，电子动量越大，波长越短</p></div>
+  <div class="ctl"><label for="d">缝间距 d <span id="vd"></span></label><input id="d" type="range" min="0.5" max="3" step="0.05" value="1"><p>单位 μm；d 越大，条纹越密</p></div>
+  <div class="ctl"><label for="D">缝到屏距离 D <span id="vD"></span></label><input id="D" type="range" min="0.5" max="2" step="0.05" value="1"><p>单位 m；D 越大，条纹越宽</p></div>
+  <div class="ctl"><label for="rate">发射速率 <span id="vR"></span></label><input id="rate" type="range" min="0" max="4" step="0.1" value="1.5"><p>每秒发射的电子数（对数刻度）</p></div>
+  <div>
+    <div class="seg" role="group" aria-label="缝的状态">
+      <button id="bTwo" aria-pressed="true">双缝都打开</button><button id="bOne" aria-pressed="false">挡住一条缝</button>
+    </div>
+  </div>
+  <label class="check"><input type="checkbox" id="showPsi" checked> 显示 |ψ|² 理论曲线</label>
+  <div class="row"><button id="clear">清空探测屏</button><button id="pause">暂停</button></div>
+  <div class="note">强度分布 I(x) ∝ cos²(πdx/λD)·sinc²(πax/λD)，单缝宽度 a = 0.15 μm。每个电子的落点按这一概率分布随机抽样，所以条纹是统计出来的，不是画上去的。屏上显示范围 ±0.8 mm（按 D = 1 m 时的比例）。</div>
+</aside>
+<script>
+(() => {
+  const h = 6.626e-34, me = 9.109e-31, qe = 1.602e-19, A = 0.15e-6, XR = 0.8e-3;
+  const cv = document.getElementById('cv'), c = cv.getContext('2d'), W = cv.width, H = cv.height;
+  const $ = id => document.getElementById(id);
+  const st = { U: 100, d: 1e-6, D: 1, rate: Math.pow(10, 1.5), two: true, psi: true, paused: false };
+  const lam = () => h / Math.sqrt(2 * me * qe * st.U);
+  function I(x) {
+    const l = lam(), b = Math.PI * A * x / (l * st.D), env = b === 0 ? 1 : (Math.sin(b) / b) ** 2;
+    if (!st.two) return env;
+    const k = Math.cos(Math.PI * st.d * x / (l * st.D)); return k * k * env;
+  }
+  // 逆变换抽样表，参数变化时重建
+  let xs, cdf, Imax;
+  function build() {
+    const N = 3000; xs = new Float64Array(N + 1); cdf = new Float64Array(N + 1); Imax = 0; let s = 0;
+    for (let i = 0; i <= N; i++) { xs[i] = -XR + 2 * XR * i / N; const v = I(xs[i]); Imax = Math.max(Imax, v); if (i) s += 0.5 * (v + I(xs[i - 1])) * (xs[i] - xs[i - 1]); cdf[i] = s; }
+  }
+  function sample() {
+    const tgt = Math.random() * cdf[cdf.length - 1]; let lo = 0, hi = cdf.length - 1;
+    while (hi - lo > 1) { const m = (lo + hi) >> 1; if (cdf[m] < tgt) lo = m; else hi = m; }
+    return xs[lo] + (tgt - cdf[lo]) / Math.max(1e-30, cdf[hi] - cdf[lo]) * (xs[hi] - xs[lo]);
+  }
+  const hits = []; const MAX = 60000;
+  const px = x => W / 2 + x / XR * W / 2 * 0.94;
+  function draw(now) {
+    c.fillStyle = '#0A1120'; c.fillRect(0, 0, W, H);
+    c.globalCompositeOperation = 'lighter'; c.fillStyle = 'rgba(140,232,255,0.5)';
+    for (const p of hits) c.fillRect(px(p[0]) - 1, p[1] - 1, 2, 2);
+    for (let i = Math.max(0, hits.length - 12); i < hits.length; i++) {
+      const p = hits[i], age = (now - p[2]) / 1000; if (age > 0.6) continue;
+      c.fillStyle = `rgba(200,250,255,${1 - age / 0.6})`; c.beginPath(); c.arc(px(p[0]), p[1], 4 + age * 20, 0, 7); c.fill();
+      c.fillStyle = 'rgba(140,232,255,0.5)';
+    }
+    c.globalCompositeOperation = 'source-over';
+    if (st.psi) {
+      c.strokeStyle = '#FFC25A'; c.lineWidth = 3; c.beginPath();
+      for (let X = 0; X <= W; X += 2) { const x = (X - W / 2) / (W / 2 * 0.94) * XR; const y = H - 16 - I(x) / Imax * (H * 0.75); X ? c.lineTo(X, y) : c.moveTo(X, y); }
+      c.stroke();
+    }
+    // 刻度
+    c.fillStyle = '#7D8BA3'; c.font = '16px "Microsoft YaHei", sans-serif'; c.textAlign = 'center';
+    for (let mm = -0.8; mm <= 0.801; mm += 0.4) c.fillText(mm.toFixed(1) + ' mm', px(mm * 1e-3), H - 2 - 0);
+  }
+  function update() {
+    $('vU').textContent = st.U + ' V'; $('vd').textContent = (st.d * 1e6).toFixed(2) + ' μm'; $('vD').textContent = st.D.toFixed(2) + ' m';
+    $('vR').textContent = Math.round(st.rate) + ' 个/秒';
+    $('sL').textContent = (lam() * 1e12).toFixed(1) + ' pm';
+    $('sDx').textContent = st.two ? (st.D * lam() / st.d * 1e6).toFixed(1) + ' μm' : '无干涉条纹';
+    build();
+  }
+  $('U').oninput = e => { st.U = +e.target.value; update(); };
+  $('d').oninput = e => { st.d = e.target.value * 1e-6; update(); };
+  $('D').oninput = e => { st.D = +e.target.value; update(); };
+  $('rate').oninput = e => { st.rate = Math.pow(10, +e.target.value); update(); };
+  const setTwo = v => { st.two = v; $('bTwo').setAttribute('aria-pressed', v); $('bOne').setAttribute('aria-pressed', !v); update(); };
+  $('bTwo').onclick = () => setTwo(true); $('bOne').onclick = () => setTwo(false);
+  $('showPsi').onchange = e => { st.psi = e.target.checked; };
+  $('clear').onclick = () => { hits.length = 0; };
+  $('pause').onclick = e => { st.paused = !st.paused; e.target.textContent = st.paused ? '继续' : '暂停'; };
+  update();
+  let last = performance.now(), acc = 0;
+  function loop(now) {
+    const dt = Math.min(0.1, (now - last) / 1000); last = now;
+    if (!st.paused) { acc += st.rate * dt; while (acc >= 1) { acc -= 1; if (hits.length >= MAX) hits.shift(); hits.push([sample(), 8 + Math.random() * (H - 40), now]); } }
+    draw(now); $('sN').textContent = hits.length.toLocaleString();
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>

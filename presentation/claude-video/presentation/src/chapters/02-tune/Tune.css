@@ -1,0 +1,163 @@
+/* 02-tune · prefix: .tn- · 全部颜色与字体走 theme token */
+
+.tn-root {
+  position: absolute;
+  inset: 0;
+  padding: var(--stage-pad-y) var(--stage-pad-x);
+  display: flex;
+  flex-direction: column;
+  gap: 36px;
+  color: var(--text);
+  font-family: var(--font-body);
+}
+
+/* 顶部公式与实时数据横带 */
+.tn-top {
+  display: grid;
+  grid-template-columns: 1.25fr 1fr 1fr;
+  gap: 36px;
+  align-items: end;
+}
+
+.tn-formula-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.tn-kicker {
+  font-family: var(--font-mono);
+  font-size: 16px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--text-mute);
+}
+
+.tn-formula-hero {
+  font-family: var(--font-display-en);
+  font-style: italic;
+  font-size: 58px;
+  font-weight: 500;
+  line-height: 1.05;
+  color: var(--text);
+  margin: 0;
+  animation: tn-clip-up 760ms var(--ease-quart) both;
+}
+
+.tn-formula-hero.is-highlight {
+  color: var(--accent);
+}
+
+.tn-metric {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-left: 28px;
+  border-left: var(--rule-w) var(--rule-style) var(--rule);
+}
+
+.tn-metric-val {
+  font-size: 86px;
+  line-height: 0.95;
+  color: var(--text);
+}
+
+.tn-metric-val.is-accent {
+  color: var(--accent);
+}
+
+.tn-metric-unit {
+  font-family: var(--font-mono);
+  font-size: 28px;
+  font-style: normal;
+  color: var(--text-mute);
+  margin-left: 8px;
+}
+
+/* 中央实时双曲线 + 探测屏画布 */
+.tn-canvas-card {
+  flex: 1;
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.tn-canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+/* 底部两枚真实可交互调参滑块（data-no-advance 防误翻页） */
+.tn-controls {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 36px;
+}
+
+.tn-knob {
+  padding: 24px 32px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  transition: opacity 420ms var(--ease-quart), border-color 420ms var(--ease-quart);
+}
+
+.tn-knob.is-dim {
+  opacity: 0.45;
+}
+
+.tn-knob.is-active {
+  border-color: var(--accent);
+}
+
+.tn-knob-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+}
+
+.tn-knob-name {
+  font-family: var(--font-body);
+  font-size: 24px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.tn-knob-read {
+  font-family: var(--font-mono);
+  font-size: 30px;
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.tn-slider {
+  width: 100%;
+  accent-color: var(--accent);
+  height: 8px;
+  cursor: pointer;
+}
+
+.tn-knob-note {
+  display: flex;
+  justify-content: space-between;
+  font-family: var(--font-mono);
+  font-size: 16px;
+  color: var(--text-mute);
+}
+
+.tn-constants {
+  display: flex;
+  justify-content: space-between;
+  font-family: var(--font-mono);
+  font-size: 18px;
+  color: var(--text-mute);
+  padding: 18px 28px;
+  animation: rise-in 680ms var(--ease-quart) 260ms both;
+}
+
+@keyframes tn-clip-up {
+  from { clip-path: inset(100% 0 0 0); transform: translateY(18px); }
+  to   { clip-path: inset(0 0 0 0); transform: translateY(0); }
+}

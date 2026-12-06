@@ -1,0 +1,1363 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>一个电子，能同时穿过两条缝吗？ · 16:9 交互演播原型</title>
+<style>
+  :root {
+    /* OKLCH 学术期刊暖白设计系统（反暗黑科技套路） */
+    --matte: #E6E1D6;
+    --paper: oklch(0.968 0.011 85);
+    --paper-deep: oklch(0.942 0.014 84);
+    --ink: oklch(0.22 0.025 255);
+    --ink-soft: oklch(0.46 0.02 252);
+    --hairline: oklch(0.84 0.014 84);
+    --cobalt: oklch(0.49 0.18 258);
+    --cobalt-tint: oklch(0.49 0.18 258 / 0.11);
+    --vermilion: oklch(0.56 0.165 34);
+    --vermilion-tint: oklch(0.56 0.165 34 / 0.11);
+    --plum: oklch(0.48 0.19 292);
+    --sage: oklch(0.50 0.13 152);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100vw;
+    height: 100vh;
+    overflow: hidden;
+    background: var(--matte);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-family: "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", system-ui, sans-serif;
+    color: var(--ink);
+    user-select: none;
+  }
+
+  /* 固定 1920x1080 演播舞台（自动等比缩放适配任意分辨率与投影仪） */
+  #deck-shell {
+    position: relative;
+    width: 1920px;
+    height: 1080px;
+    background: var(--paper);
+    box-shadow: 0 28px 90px rgba(22, 29, 43, 0.16);
+    overflow: hidden;
+    transform-origin: center center;
+  }
+
+  #stage {
+    position: absolute;
+    inset: 0;
+    width: 1920px;
+    height: 1080px;
+    display: block;
+  }
+
+  /* 章节页眉角标（纯出版物排版，零厚重卡片） */
+  .folio-top {
+    position: absolute;
+    top: 42px;
+    left: 72px;
+    right: 72px;
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    pointer-events: none;
+    border-bottom: 1px solid var(--hairline);
+    padding-bottom: 14px;
+    z-index: 4;
+  }
+  .folio-left {
+    display: flex;
+    align-items: baseline;
+    gap: 18px;
+  }
+  .folio-num {
+    font-family: "Georgia", "Times New Roman", serif;
+    font-size: 20px;
+    font-weight: 700;
+    color: var(--vermilion);
+    letter-spacing: 1px;
+  }
+  .folio-title {
+    font-size: 19px;
+    font-weight: 600;
+    letter-spacing: 0.6px;
+    color: var(--ink);
+  }
+  .folio-right {
+    font-family: Consolas, monospace;
+    font-size: 16px;
+    color: var(--ink-soft);
+    letter-spacing: 1.5px;
+  }
+
+  /* 电影级精简字幕（支持隐藏） */
+  .subtitle-bar {
+    position: absolute;
+    left: 50%;
+    bottom: 66px;
+    transform: translateX(-50%);
+    max-width: 1360px;
+    padding: 12px 28px;
+    background: rgba(246, 243, 235, 0.90);
+    backdrop-filter: blur(8px);
+    border-top: 2px solid var(--vermilion);
+    font-size: 26px;
+    line-height: 1.45;
+    font-weight: 500;
+    color: var(--ink);
+    text-align: center;
+    letter-spacing: 0.5px;
+    pointer-events: none;
+    transition: opacity 0.35s ease, transform 0.35s ease;
+    z-index: 6;
+  }
+  .subtitle-bar.hidden { opacity: 0; transform: translate(-50%, 10px); }
+
+  /* 画内轻交互胶囊（只在对应场景显示，可直接调参） */
+  .scene-controls {
+    position: absolute;
+    right: 72px;
+    top: 108px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    z-index: 8;
+    transition: opacity 0.3s ease;
+  }
+  .scene-controls.hidden { opacity: 0; pointer-events: none; }
+
+  .sc-pill {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    background: rgba(255, 255, 255, 0.85);
+    backdrop-filter: blur(10px);
+    border: 1px solid var(--hairline);
+    border-radius: 999px;
+    padding: 8px 18px;
+    font-size: 17px;
+    color: var(--ink);
+    box-shadow: 0 4px 16px rgba(22, 29, 43, 0.05);
+  }
+  .sc-pill label { color: var(--ink-soft); font-size: 15px; white-space: nowrap; }
+  .sc-pill b { font-family: Consolas, monospace; color: var(--vermilion); min-width: 68px; text-align: right; }
+  .sc-pill input[type=range] { width: 130px; accent-color: var(--cobalt); cursor: pointer; }
+
+  .sc-btn {
+    border: 1px solid var(--hairline);
+    background: rgba(255, 255, 255, 0.88);
+    color: var(--ink);
+    border-radius: 999px;
+    padding: 9px 18px;
+    font: inherit;
+    font-size: 16px;
+    cursor: pointer;
+    transition: all 0.16s ease;
+    box-shadow: 0 4px 14px rgba(22, 29, 43, 0.04);
+  }
+  .sc-btn:hover { border-color: var(--cobalt); color: var(--cobalt); }
+  .sc-btn.active { background: var(--ink); border-color: var(--ink); color: #FFF; font-weight: 600; }
+  .sc-btn.accent { background: var(--vermilion); border-color: var(--vermilion); color: #FFF; font-weight: 600; }
+
+  /* 底部隐藏式演播控制栏（鼠标移入底部才显现，录屏时完全隐身！） */
+  .chrome-zone {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 76px;
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    padding-bottom: 14px;
+    z-index: 20;
+  }
+  .chrome-bar {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 7px 14px;
+    background: rgba(22, 29, 43, 0.88);
+    backdrop-filter: blur(12px);
+    border-radius: 999px;
+    color: #F8FAFC;
+    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.22);
+    opacity: 0;
+    transform: translateY(10px);
+    transition: opacity 0.28s ease, transform 0.28s ease;
+  }
+  .chrome-zone:hover .chrome-bar,
+  .chrome-bar.visible {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  .ch-btn {
+    border: none;
+    background: transparent;
+    color: #E2E8F0;
+    font: inherit;
+    font-size: 15px;
+    padding: 6px 14px;
+    border-radius: 999px;
+    cursor: pointer;
+    transition: background 0.15s;
+    white-space: nowrap;
+  }
+  .ch-btn:hover { background: rgba(255, 255, 255, 0.14); color: #FFF; }
+  .ch-btn.active { background: var(--vermilion); color: #FFF; font-weight: 600; }
+  .ch-dots { display: flex; gap: 8px; padding: 0 8px; align-items: center; }
+  .ch-dot {
+    width: 10px; height: 10px; border-radius: 50%;
+    background: rgba(255, 255, 255, 0.3);
+    cursor: pointer;
+    transition: all 0.2s;
+  }
+  .ch-dot.active { width: 28px; border-radius: 5px; background: #FFF; }
+  .ch-sep { width: 1px; height: 18px; background: rgba(255, 255, 255, 0.2); }
+
+  /* 顶部极细进度线 */
+  .progress-track {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 3px;
+    background: rgba(22, 29, 43, 0.08);
+    z-index: 15;
+  }
+  .progress-fill {
+    height: 100%;
+    width: 20%;
+    background: var(--vermilion);
+    transition: width 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+</style>
+</head>
+<body>
+
+<div id="deck-shell">
+  <canvas id="stage" width="1920" height="1080"></canvas>
+
+  <!-- 出版物页眉 -->
+  <div class="folio-top">
+    <div class="folio-left">
+      <span class="folio-num" id="folioNum">01 / 05</span>
+      <span class="folio-title" id="folioTitle">引子 · 量子之问</span>
+    </div>
+    <div class="folio-right" id="folioRight">UNIVERSITY PHYSICS · WAVE-PARTICLE DUALITY</div>
+  </div>
+
+  <!-- 场景 2 轻交互控制（光电效应） -->
+  <div class="scene-controls hidden" id="ctrl-photo">
+    <button class="sc-btn" data-p-mode="red">红光 650nm（100%光强）</button>
+    <button class="sc-btn active" data-p-mode="violet">紫光 400nm</button>
+    <button class="sc-btn" data-p-mode="stop">反向遏止 -Ua</button>
+    <div class="sc-pill">
+      <label>波长 λ</label>
+      <input type="range" id="pLam" min="220" max="720" step="5" value="400">
+      <b id="pLamV">400 nm</b>
+    </div>
+  </div>
+
+  <!-- 场景 3 轻交互控制（电子双缝） -->
+  <div class="scene-controls hidden" id="ctrl-slit">
+    <button class="sc-btn active" data-s-mode="two">双缝相干</button>
+    <button class="sc-btn" data-s-mode="one">挡住一缝</button>
+    <button class="sc-btn" data-s-mode="which">路径探测</button>
+    <div class="sc-pill">
+      <label>电压 U</label>
+      <input type="range" id="sU" min="50" max="500" step="10" value="100">
+      <b id="sUV">100 V</b>
+    </div>
+    <div class="sc-pill">
+      <label>缝距 d</label>
+      <input type="range" id="sd" min="0.50" max="3.00" step="0.05" value="1.00">
+      <b id="sdV">1.00 μm</b>
+    </div>
+    <button class="sc-btn accent" id="sLock">对比虚线</button>
+  </div>
+
+  <!-- 场景 4 轻交互控制（单缝不确定关系） -->
+  <div class="scene-controls hidden" id="ctrl-uncert">
+    <button class="sc-btn" data-u-mode="wide">宽缝 0.45μm</button>
+    <button class="sc-btn active" data-u-mode="narrow">压窄 0.08μm</button>
+    <div class="sc-pill">
+      <label>缝宽 a (Δx)</label>
+      <input type="range" id="uA" min="0.06" max="0.55" step="0.01" value="0.22">
+      <b id="uAV">0.22 μm</b>
+    </div>
+  </div>
+
+  <!-- 字幕条 -->
+  <div class="subtitle-bar" id="subtitleBar"></div>
+
+  <!-- 自动隐藏的底部演播栏（鼠标移到底部显示，录屏零干扰） -->
+  <div class="chrome-zone" id="chromeZone">
+    <div class="chrome-bar visible" id="chromeBar">
+      <button class="ch-btn" id="btnPrev">← 上一幕</button>
+      <div class="ch-dots" id="chDots"></div>
+      <button class="ch-btn" id="btnNext">下一幕 →</button>
+      <div class="ch-sep"></div>
+      <button class="ch-btn" id="btnAuto">▶ 自动演播</button>
+      <button class="ch-btn active" id="btnSub">字幕</button>
+      <button class="ch-btn" id="btnFull">全屏</button>
+    </div>
+  </div>
+
+  <div class="progress-track"><div class="progress-fill" id="progressFill"></div></div>
+</div>
+
+<script>
+(() => {
+  const W = 1920, H_PX = 1080;
+  const H = 6.62607015e-34, ME = 9.1093837e-31, QE = 1.602176634e-19, HC_EV_NM = 1239.84193;
+  const $ = id => document.getElementById(id);
+  const shell = $('deck-shell');
+  const cv = $('stage');
+  const ctx = cv.getContext('2d');
+
+  // 兼容 roundRect
+  if (!ctx.roundRect) {
+    CanvasRenderingContext2D.prototype.roundRect = function (x, y, w, h, r = 6) {
+      const rad = Math.min(r, w / 2, h / 2);
+      this.moveTo(x + rad, y);
+      this.arcTo(x + w, y, x + w, y + h, rad);
+      this.arcTo(x + w, y + h, x, y + h, rad);
+      this.arcTo(x, y + h, x, y, rad);
+      this.arcTo(x, y, x + w, y, rad);
+      this.closePath();
+      return this;
+    };
+  }
+
+  // 等比缩放 1920x1080 舞台适配任意浏览器窗口
+  let scale = 1;
+  function fitStage() {
+    scale = Math.min(window.innerWidth / W, window.innerHeight / H_PX);
+    shell.style.transform = `scale(${scale})`;
+  }
+  window.addEventListener('resize', fitStage);
+  fitStage();
+
+  // 缓动工具
+  const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
+  const easeOut = u => 1 - Math.pow(1 - clamp(u), 3);
+  const easeIO = u => { u = clamp(u); return u * u * (3 - 2 * u); };
+  const sinc = z => Math.abs(z) < 1e-9 ? 1 : Math.sin(z) / z;
+
+  const SERIF = '"Songti SC", "STSong", "Noto Serif CJK SC", "SimSun", Georgia, serif';
+  const SANS = '"Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", sans-serif';
+  const MATH = '"Cambria Math", "Georgia", "Times New Roman", serif';
+  const MONO = '"Consolas", "SFMono-Regular", monospace';
+
+  const COL = {
+    paper: '#F6F3EB',
+    paperDeep: '#EDE9DF',
+    ink: '#161D2B',
+    soft: '#5E6878',
+    hair: '#D6D0C4',
+    cobalt: '#1D4ED8',
+    cobaltDark: '#1E3A8A',
+    vermilion: '#C94A29',
+    plum: '#6B2FD9',
+    sage: '#1B7A43',
+    crimson: '#BE123C'
+  };
+
+  function wavelengthToColor(nm) {
+    let r = 0, g = 0, b = 0;
+    if (nm < 380) { r = 0.43; g = 0.16; b = 0.85; }
+    else if (nm < 440) { r = -(nm - 440) / 60 * 0.65; g = 0.08; b = 0.85; }
+    else if (nm < 490) { r = 0.05; g = (nm - 440) / 50 * 0.62; b = 0.82; }
+    else if (nm < 510) { r = 0.05; g = 0.62; b = -(nm - 510) / 20 * 0.72; }
+    else if (nm < 580) { r = (nm - 510) / 70 * 0.78; g = 0.58; b = 0.05; }
+    else if (nm < 645) { r = 0.86; g = -(nm - 645) / 65 * 0.55; b = 0.06; }
+    else { r = 0.82; g = 0.14; b = 0.16; }
+    return `rgb(${Math.round(r * 255)}, ${Math.round(g * 255)}, ${Math.round(b * 255)})`;
+  }
+
+  // =========================================================================
+  // 5 幕演播结构（One Step, One Idea）
+  // =========================================================================
+  const STEPS = [
+    {
+      id: 'hook',
+      num: '01 / 05',
+      title: '引子 · 量子之问',
+      dur: 6.5,
+      sub: '每个电子打到探测屏上，都只会留下一个孤立的亮点——但它究竟是粒子，还是波？'
+    },
+    {
+      id: 'photo',
+      num: '02 / 05',
+      title: '光电效应 · 光的粒子性',
+      dur: 9.0,
+      sub: '光由一份份光子组成：频率低于截止频率时，光再强也打不出电子；超过阈值，电子瞬间逸出。'
+    },
+    {
+      id: 'slit',
+      num: '03 / 05',
+      title: '电子双缝干涉 · 德布罗意波与 |ψ|²',
+      dur: 12.0,
+      sub: '电子逐个穿过双缝，大量随机落点最终统计出明暗条纹，精准贴合波函数模平方 |ψ₁ + ψ₂|²。'
+    },
+    {
+      id: 'uncert',
+      num: '04 / 05',
+      title: '单缝衍射 · 海森堡不确定关系',
+      dur: 9.0,
+      sub: '把单缝压得越窄（位置 Δx 越确定），屏上中央亮纹反而越宽——横向动量 Δpx 同步剧烈发散。'
+    },
+    {
+      id: 'duality',
+      num: '05 / 05',
+      title: '终章 · 波粒二象性',
+      dur: 7.5,
+      sub: '单个电子的行为是随机的，大量电子的分布却由波函数决定。这就是微观世界的波粒二象性。'
+    }
+  ];
+
+  const deck = {
+    step: 0,
+    stepTime: 0,
+    globalTime: 0,
+    autoPlay: false,
+    showSub: true
+  };
+
+  // =========================================================================
+  // 场景物理状态
+  // =========================================================================
+  // 1) Hook 落点
+  const hookDots = [];
+  let hookAcc = 0;
+
+  // 2) Photoelectric
+  const photo = { lam: 400, intensity: 70, volt: 1.5, W0: 2.29, photons: [], electrons: [], sparks: [], acc: 0, needle: 0, wirePh: 0, autoPhase: 0 };
+
+  // 3) Double-slit
+  const SLIT_A = 0.15e-6, SLIT_XR = 0.8e-3, BINS = 92;
+  const waveBuf = document.createElement('canvas'); waveBuf.width = 160; waveBuf.height = 110;
+  const waveCtx = waveBuf.getContext('2d');
+  const waveImg = waveCtx.createImageData(waveBuf.width, waveBuf.height);
+  const slit = {
+    U: 100, d: 1.0e-6, D: 1.0, mode: 'two',
+    hits: [], bins: new Uint32Array(BINS), maxBin: 1,
+    flying: [], acc: 0, ramp: 0,
+    shutterAnim: 0, sepAnim: 62, detPulse: 0,
+    xs: null, cdf: null, locked: null, lockedLbl: ''
+  };
+  function slitI(x, U = slit.U, d = slit.d, mode = slit.mode) {
+    const l = H / Math.sqrt(2 * ME * QE * U);
+    const env = Math.pow(sinc(Math.PI * SLIT_A * x / (l * slit.D)), 2);
+    if (mode === 'one') return 0.25 * env;
+    if (mode === 'which') return 0.50 * env;
+    return Math.pow(Math.cos(Math.PI * d * x / (l * slit.D)), 2) * env;
+  }
+  function buildSlitCDF() {
+    const N = 2200; slit.xs = new Float64Array(N + 1); slit.cdf = new Float64Array(N + 1);
+    let s = 0, prev = slitI(-SLIT_XR); slit.xs[0] = -SLIT_XR;
+    for (let i = 1; i <= N; i++) {
+      const x = -SLIT_XR + 2 * SLIT_XR * i / N, v = slitI(x);
+      s += 0.5 * (v + prev) * (x - slit.xs[i - 1]);
+      slit.xs[i] = x; slit.cdf[i] = s; prev = v;
+    }
+  }
+  function sampleSlit() {
+    const tgt = Math.random() * slit.cdf[slit.cdf.length - 1];
+    let lo = 0, hi = slit.cdf.length - 1;
+    while (hi - lo > 1) { const m = (lo + hi) >> 1; if (slit.cdf[m] < tgt) lo = m; else hi = m; }
+    return slit.xs[lo] + (tgt - slit.cdf[lo]) / Math.max(1e-30, slit.cdf[hi] - slit.cdf[lo]) * (slit.xs[hi] - slit.xs[lo]);
+  }
+  function clearSlit() { slit.hits.length = 0; slit.bins.fill(0); slit.maxBin = 1; slit.flying.length = 0; }
+  function addSlitHit(x) {
+    if (slit.hits.length >= 22000) {
+      const o = slit.hits.shift();
+      const ob = Math.floor((o[0] + SLIT_XR) / (2 * SLIT_XR) * BINS);
+      if (ob >= 0 && ob < BINS && slit.bins[ob] > 0) slit.bins[ob]--;
+    }
+    slit.hits.push([x, Math.random(), deck.globalTime]);
+    const b = Math.floor((x + SLIT_XR) / (2 * SLIT_XR) * BINS);
+    if (b >= 0 && b < BINS) { slit.bins[b]++; if (slit.bins[b] > slit.maxBin) slit.maxBin = slit.bins[b]; }
+  }
+
+  // 4) Single-slit Uncertainty
+  const UNCERT_XR = 1.6e-3;
+  const uncert = { a: 0.22e-6, U: 100, hits: [], flying: [], acc: 0, gapAnim: 30, normX: 0.35, normP: 0.28, xs: null, cdf: null };
+  function uncertI(x) {
+    const l = H / Math.sqrt(2 * ME * QE * uncert.U);
+    return Math.pow(sinc(Math.PI * uncert.a * x / l), 2);
+  }
+  function buildUncertCDF() {
+    const N = 1800; uncert.xs = new Float64Array(N + 1); uncert.cdf = new Float64Array(N + 1);
+    let s = 0, prev = uncertI(-UNCERT_XR); uncert.xs[0] = -UNCERT_XR;
+    for (let i = 1; i <= N; i++) {
+      const x = -UNCERT_XR + 2 * UNCERT_XR * i / N, v = uncertI(x);
+      s += 0.5 * (v + prev) * (x - uncert.xs[i - 1]);
+      uncert.xs[i] = x; uncert.cdf[i] = s; prev = v;
+    }
+  }
+  function sampleUncert() {
+    const tgt = Math.random() * uncert.cdf[uncert.cdf.length - 1];
+    let lo = 0, hi = uncert.cdf.length - 1;
+    while (hi - lo > 1) { const m = (lo + hi) >> 1; if (uncert.cdf[m] < tgt) lo = m; else hi = m; }
+    return uncert.xs[lo] + (tgt - uncert.cdf[lo]) / Math.max(1e-30, uncert.cdf[hi] - uncert.cdf[lo]) * (uncert.xs[hi] - uncert.xs[lo]);
+  }
+
+  // 5) Duality finale precomputed static 10,000 dots + live single dots
+  const dualityMany = [];
+  const dualityOne = [];
+  let dualityAcc = 0;
+
+  buildSlitCDF();
+  buildUncertCDF();
+  for (let i = 0; i < 6500; i++) dualityMany.push([sampleSlit(), Math.random()]);
+
+  // =========================================================================
+  // 切换章节（含精心编排的开场节奏）
+  // =========================================================================
+  function goStep(idx) {
+    deck.step = (idx + STEPS.length) % STEPS.length;
+    deck.stepTime = 0;
+    const st = STEPS[deck.step];
+    $('folioNum').textContent = st.num;
+    $('folioTitle').textContent = st.title;
+    $('subtitleBar').textContent = st.sub;
+    $('progressFill').style.width = `${((deck.step + 1) / STEPS.length) * 100}%`;
+    document.querySelectorAll('.ch-dot').forEach((d, i) => d.classList.toggle('active', i === deck.step));
+
+    $('ctrl-photo').classList.toggle('hidden', st.id !== 'photo');
+    $('ctrl-slit').classList.toggle('hidden', st.id !== 'slit');
+    $('ctrl-uncert').classList.toggle('hidden', st.id !== 'uncert');
+
+    // 每幕重置开场演出状态
+    if (st.id === 'hook') {
+      hookDots.length = 0; hookAcc = 0;
+    } else if (st.id === 'photo') {
+      photo.photons.length = 0; photo.electrons.length = 0; photo.sparks.length = 0;
+      if (deck.autoPlay) { photo.lam = 650; photo.intensity = 100; photo.volt = 1.5; syncPhotoBtns(); }
+    } else if (st.id === 'slit') {
+      clearSlit(); slit.ramp = 2200;
+    } else if (st.id === 'uncert') {
+      uncert.hits.length = 0; uncert.flying.length = 0;
+      for (let i = 0; i < 1400; i++) uncert.hits.push([sampleUncert(), Math.random()]);
+    } else if (st.id === 'duality') {
+      dualityOne.length = 0; dualityAcc = 0;
+    }
+  }
+
+  // =========================================================================
+  // 通用背景：极简建筑制图网格与装饰十字
+  // =========================================================================
+  function drawEditorialBackdrop() {
+    ctx.fillStyle = COL.paper;
+    ctx.fillRect(0, 0, W, H_PX);
+
+    ctx.strokeStyle = 'rgba(22, 29, 43, 0.035)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (let x = 72; x < W - 40; x += 64) { ctx.moveTo(x, 96); ctx.lineTo(x, H_PX - 60); }
+    for (let y = 128; y < H_PX - 60; y += 64) { ctx.moveTo(72, y); ctx.lineTo(W - 72, y); }
+    ctx.stroke();
+  }
+
+  // =========================================================================
+  // STEP 1: 引子（大字排版 + 逐颗墨点滴落）
+  // =========================================================================
+  function stepHook(dt) {
+    const rate = 2.5 + Math.min(18, deck.stepTime * 3.5);
+    hookAcc += rate * dt;
+    while (hookAcc >= 1) {
+      hookAcc -= 1;
+      hookDots.push([sampleSlit(), Math.random(), deck.stepTime]);
+      if (hookDots.length > 500) hookDots.shift();
+    }
+  }
+  function drawHook() {
+    const t = deck.stepTime;
+    const a1 = easeOut(t / 0.85);
+    const a2 = easeOut((t - 0.35) / 0.85);
+
+    ctx.save();
+    // 居中的巨幅衬线标题
+    ctx.globalAlpha = a1;
+    ctx.fillStyle = COL.vermilion;
+    ctx.font = `700 22px ${MONO}`;
+    ctx.textAlign = 'center';
+    ctx.fillText('QUANTUM MECHANICS · THOUGHT EXPERIMENT', W / 2, 215 - (1 - a1) * 18);
+
+    ctx.fillStyle = COL.ink;
+    ctx.font = `700 84px ${SERIF}`;
+    ctx.fillText('一个电子，能同时穿过两条缝吗？', W / 2, 326 - (1 - a1) * 24);
+
+    // 横向细分割线
+    ctx.strokeStyle = COL.hair;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(W / 2 - 420 * a2, 376);
+    ctx.lineTo(W / 2 + 420 * a2, 376);
+    ctx.stroke();
+
+    // 中央横向探测底片（单个电子随机落下 + 朱红扩散环）
+    ctx.globalAlpha = a2;
+    const bx = 260, by = 450, bw = 1400, bh = 380;
+    ctx.fillStyle = '#FFFFFF';
+    ctx.strokeStyle = COL.hair;
+    ctx.lineWidth = 1.8;
+    ctx.beginPath(); ctx.roundRect(bx, by, bw, bh, 12); ctx.fill(); ctx.stroke();
+
+    ctx.fillStyle = COL.soft;
+    ctx.font = `600 18px ${SANS}`;
+    ctx.textAlign = 'left';
+    ctx.fillText('探测屏正面视图（单电子逐个入射）', bx + 26, by + 38);
+    ctx.textAlign = 'right';
+    ctx.font = `700 20px ${MONO}`;
+    ctx.fillStyle = COL.cobalt;
+    ctx.fillText(`N = ${hookDots.length}`, bx + bw - 26, by + 38);
+
+    ctx.save();
+    ctx.beginPath(); ctx.roundRect(bx + 2, by + 54, bw - 4, bh - 56, 8); ctx.clip();
+    for (const d of hookDots) {
+      const px = bx + bw / 2 + (d[0] / SLIT_XR) * (bw * 0.45);
+      const py = by + 76 + d[1] * (bh - 102);
+      const age = Math.max(0, t - d[2]);
+      ctx.fillStyle = 'rgba(29, 78, 216, 0.72)';
+      ctx.beginPath(); ctx.arc(px, py, 4.2, 0, Math.PI * 2); ctx.fill();
+      if (age < 0.75) {
+        ctx.strokeStyle = `rgba(201, 74, 41, ${1 - age / 0.75})`;
+        ctx.lineWidth = 2.2;
+        ctx.beginPath(); ctx.arc(px, py, 5 + age * 36, 0, Math.PI * 2); ctx.stroke();
+      }
+    }
+    ctx.restore();
+    ctx.restore();
+  }
+
+  // =========================================================================
+  // STEP 2: 光电效应
+  // =========================================================================
+  function photoPhys() {
+    const Eph = HC_EV_NM / photo.lam;
+    const EkMax = Math.max(0, Eph - photo.W0);
+    const ok = Eph >= photo.W0;
+    let cur = 0;
+    if (ok) {
+      const Isat = photo.intensity * 0.85;
+      if (photo.volt <= -EkMax) cur = 0;
+      else if (photo.volt < 0) cur = Isat * Math.pow((photo.volt + EkMax) / Math.max(0.05, EkMax), 1.35);
+      else cur = Isat * (0.72 + 0.28 * (1 - Math.exp(-photo.volt * 1.4)));
+    }
+    return { Eph, EkMax, Ua: EkMax, ok, cur };
+  }
+  function stepPhoto(dt) {
+    // 自动演播时，在第 3.8 秒自动从红光切到紫光，展示震撼对比！
+    if (deck.autoPlay && deck.stepTime > 3.8 && photo.lam > 550) {
+      photo.lam = 400; photo.intensity = 65; photo.volt = 1.5; syncPhotoBtns();
+    }
+    const ph = photoPhys();
+    photo.needle += (ph.cur - photo.needle) * Math.min(1, dt * 8);
+    photo.wirePh = (photo.wirePh + dt * (ph.cur * 0.9)) % 1;
+
+    const tx = 790, ty = 210, tw = 1040, th = 560;
+    const cathX = tx + 110, anodeX = tx + tw - 110, pTop = ty + 74, pBot = ty + th - 74;
+
+    photo.acc += (6 + photo.intensity * 0.35) * dt;
+    while (photo.acc >= 1) {
+      photo.acc -= 1;
+      const targetY = pTop + 20 + Math.random() * (pBot - pTop - 40);
+      const sx = cathX + 260 + Math.random() * 140, sy = ty + 16;
+      const d = Math.hypot(cathX - sx, targetY - sy);
+      photo.photons.push({ x: sx, y: sy, vx: (cathX - sx) / d * 680, vy: (targetY - sy) / d * 680 });
+    }
+    for (let i = photo.photons.length - 1; i >= 0; i--) {
+      const p = photo.photons[i]; p.x += p.vx * dt; p.y += p.vy * dt;
+      if (p.x <= cathX + 10) {
+        photo.photons.splice(i, 1);
+        if (ph.ok) {
+          const ek = ph.EkMax * (0.25 + 0.75 * Math.random());
+          photo.electrons.push({ x: cathX + 16, y: p.y, vx: 140 + Math.sqrt(Math.max(0.01, ek)) * 280, vy: (Math.random() - 0.5) * 35 });
+          photo.sparks.push({ x: cathX + 14, y: p.y, age: 0, ok: true });
+        } else photo.sparks.push({ x: cathX + 14, y: p.y, age: 0, ok: false });
+      }
+    }
+    const L = anodeX - cathX - 24;
+    for (let i = photo.electrons.length - 1; i >= 0; i--) {
+      const e = photo.electrons[i];
+      const a = (78400 * photo.volt) / (2 * L) * (photo.volt < 0 ? 1.65 : 1.25);
+      e.vx += a * dt; e.x += e.vx * dt; e.y += e.vy * dt;
+      if (e.x >= anodeX - 10 || (e.x <= cathX + 6 && e.vx < 0) || e.y < ty + 24 || e.y > ty + th - 24) photo.electrons.splice(i, 1);
+    }
+    for (let i = photo.sparks.length - 1; i >= 0; i--) {
+      photo.sparks[i].age += dt;
+      if (photo.sparks[i].age > 0.35) photo.sparks.splice(i, 1);
+    }
+  }
+  function drawPhoto() {
+    const ph = photoPhys(), col = wavelengthToColor(photo.lam);
+    const a = easeOut(deck.stepTime / 0.65);
+
+    ctx.save(); ctx.globalAlpha = a;
+    // 左侧：大字排版 + 爱因斯坦方程与能量条对比
+    ctx.fillStyle = COL.ink; ctx.font = `700 54px ${SERIF}`; ctx.textAlign = 'left';
+    ctx.fillText('光是一份份的', 76, 260);
+    ctx.fillStyle = COL.vermilion;
+    ctx.fillText('光量子', 76, 330);
+
+    ctx.fillStyle = COL.ink; ctx.font = `italic 700 44px ${MATH}`;
+    ctx.fillText('E_kmax = hν − A', 76, 425);
+
+    // 能量柱对比（光子能量 hν vs 逸出功 A）
+    const bx = 76, by = 485, bw = 580;
+    const eFrac = clamp(ph.Eph / 5.5), wFrac = clamp(photo.W0 / 5.5);
+    ctx.fillStyle = COL.soft; ctx.font = `600 20px ${SANS}`;
+    ctx.fillText(`单个光子能量 hν = ${ph.Eph.toFixed(2)} eV`, bx, by);
+    ctx.fillStyle = COL.paperDeep; ctx.beginPath(); ctx.roundRect(bx, by + 16, bw, 26, 6); ctx.fill();
+    ctx.fillStyle = ph.ok ? COL.cobalt : COL.crimson;
+    ctx.beginPath(); ctx.roundRect(bx, by + 16, Math.max(12, bw * eFrac), 26, 6); ctx.fill();
+
+    ctx.fillStyle = COL.soft;
+    ctx.fillText(`金属钠逸出功 A = ${photo.W0.toFixed(2)} eV`, bx, by + 92);
+    ctx.fillStyle = COL.paperDeep; ctx.beginPath(); ctx.roundRect(bx, by + 108, bw, 26, 6); ctx.fill();
+    ctx.fillStyle = '#64748B';
+    ctx.beginPath(); ctx.roundRect(bx, by + 108, bw * wFrac, 26, 6); ctx.fill();
+
+    // 结论徽章
+    ctx.fillStyle = ph.ok ? 'rgba(27,122,67,0.12)' : 'rgba(190,18,60,0.10)';
+    ctx.strokeStyle = ph.ok ? COL.sage : COL.crimson;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath(); ctx.roundRect(bx, by + 178, bw, 78, 10); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = ph.ok ? COL.sage : COL.crimson;
+    ctx.font = `700 24px ${SANS}`;
+    ctx.fillText(ph.ok ? `✓ hν ≥ A：最大初动能 ${ph.EkMax.toFixed(2)} eV` : `✕ hν < A：光再强也打不出电子`, bx + 24, by + 226);
+
+    // 右侧：高质感硼硅玻璃真空光电管
+    const tx = 790, ty = 210, tw = 1040, th = 560;
+    const cathX = tx + 110, anodeX = tx + tw - 110, pTop = ty + 74, pBot = ty + th - 74;
+    ctx.fillStyle = 'rgba(255,255,255,0.86)'; ctx.strokeStyle = '#94A3B8'; ctx.lineWidth = 2.5;
+    ctx.beginPath(); ctx.roundRect(tx, ty, tw, th, 64); ctx.fill(); ctx.stroke();
+
+    // 光束锥
+    const lg = ctx.createLinearGradient(cathX + 320, ty, cathX, (pTop + pBot) / 2);
+    lg.addColorStop(0, col.replace('rgb', 'rgba').replace(')', `, ${0.14 + photo.intensity * 0.002})`));
+    lg.addColorStop(1, col.replace('rgb', 'rgba').replace(')', ', 0.02)'));
+    ctx.fillStyle = lg;
+    ctx.beginPath();
+    ctx.moveTo(cathX + 240, ty + 3); ctx.lineTo(cathX + 410, ty + 3);
+    ctx.lineTo(cathX + 10, pBot - 10); ctx.lineTo(cathX + 10, pTop + 10);
+    ctx.closePath(); ctx.fill();
+
+    // 极板
+    ctx.fillStyle = '#334155'; ctx.fillRect(cathX - 10, pTop, 20, pBot - pTop);
+    ctx.fillStyle = '#64748B'; ctx.fillRect(anodeX - 8, pTop + 16, 16, pBot - pTop - 32);
+    ctx.fillStyle = COL.soft; ctx.font = `600 20px ${SANS}`; ctx.textAlign = 'center';
+    ctx.fillText('阴极 K（钠）', cathX, pBot + 36);
+    ctx.fillText('阳极 A', anodeX, pBot + 36);
+
+    for (const sp of photo.sparks) {
+      const al = 1 - sp.age / 0.35;
+      ctx.strokeStyle = sp.ok ? `rgba(29,78,216,${al * 0.6})` : `rgba(190,18,60,${al * 0.5})`;
+      ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(sp.x, sp.y, 6 + sp.age * 36, 0, Math.PI * 2); ctx.stroke();
+    }
+    ctx.strokeStyle = col; ctx.lineWidth = 2.8;
+    for (const p of photo.photons) {
+      ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(Math.atan2(p.vy, p.vx));
+      ctx.beginPath();
+      for (let s = -18; s <= 18; s += 2) { const yy = Math.sin(s * 0.55) * 5 * Math.cos((s / 18) * Math.PI * 0.5); s === -18 ? ctx.moveTo(s, yy) : ctx.lineTo(s, yy); }
+      ctx.stroke(); ctx.restore();
+    }
+    for (const e of photo.electrons) {
+      ctx.strokeStyle = 'rgba(29,78,216,0.34)'; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.moveTo(e.x - e.vx * 0.04, e.y - e.vy * 0.04); ctx.lineTo(e.x, e.y); ctx.stroke();
+      ctx.fillStyle = COL.cobalt; ctx.beginPath(); ctx.arc(e.x, e.y, 6, 0, Math.PI * 2); ctx.fill();
+    }
+
+    // 底部电路与大号微安表
+    const wy = ty + th + 68, mx = (cathX + anodeX) / 2;
+    ctx.strokeStyle = '#64748B'; ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.moveTo(cathX, pBot); ctx.lineTo(cathX, wy); ctx.lineTo(mx - 46, wy);
+    ctx.moveTo(mx + 46, wy); ctx.lineTo(anodeX, wy); ctx.lineTo(anodeX, pBot - 16);
+    ctx.stroke();
+    if (photo.needle > 0.5) {
+      ctx.fillStyle = COL.sage;
+      for (let i = 0; i < 14; i++) {
+        const wx = anodeX - ((i / 14 + photo.wirePh) % 1) * (anodeX - cathX);
+        if (Math.abs(wx - mx) < 52) continue;
+        ctx.beginPath(); ctx.arc(wx, wy, 4.5, 0, Math.PI * 2); ctx.fill();
+      }
+    }
+    ctx.fillStyle = '#FFFFFF'; ctx.strokeStyle = photo.needle > 0.5 ? COL.sage : '#94A3B8'; ctx.lineWidth = 2.6;
+    ctx.beginPath(); ctx.arc(mx, wy, 44, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    const ang = -Math.PI * 0.8 + Math.min(1, photo.needle / 85) * Math.PI * 0.6;
+    ctx.strokeStyle = COL.vermilion; ctx.lineWidth = 3.2;
+    ctx.beginPath(); ctx.moveTo(mx, wy + 10); ctx.lineTo(mx + Math.cos(ang) * 32, wy + 10 + Math.sin(ang) * 32); ctx.stroke();
+    ctx.fillStyle = COL.ink; ctx.font = `700 16px ${MONO}`; ctx.textAlign = 'center';
+    ctx.fillText(`${photo.needle.toFixed(0)} μA`, mx, wy + 30);
+    ctx.restore();
+  }
+
+  // =========================================================================
+  // STEP 3: 电子双缝干涉（实时 2D 干涉波场 + 直接点击挡缝/拖拽调缝距）
+  // =========================================================================
+  function stepSlit(dt) {
+    slit.shutterAnim += ((slit.mode === 'one' ? 1 : 0) - slit.shutterAnim) * Math.min(1, dt * 11);
+    const targetSep = 36 + ((slit.d * 1e6 - 0.5) / 2.5) * 140;
+    slit.sepAnim += (targetSep - slit.sepAnim) * Math.min(1, dt * 12);
+    slit.detPulse = Math.max(0, slit.detPulse - dt * 4);
+
+    let extra = 0;
+    if (slit.ramp > 0) { extra = Math.min(slit.ramp, Math.ceil(2200 * dt)); slit.ramp -= extra; }
+    slit.acc += 240 * dt;
+    const base = Math.min(200, Math.floor(slit.acc)); slit.acc -= base;
+    for (let i = 0; i < base + extra; i++) {
+      const tx = sampleSlit();
+      if (slit.flying.length < 52 && Math.random() < 0.16) {
+        slit.flying.push({ p: 0, spd: 1.3 + Math.random() * 0.45, tx, top: slit.mode === 'one' ? true : Math.random() < 0.5, fl: false });
+      } else addSlitHit(tx);
+    }
+    for (let i = slit.flying.length - 1; i >= 0; i--) {
+      const f = slit.flying[i]; f.p += f.spd * dt;
+      if (slit.mode === 'which' && f.top && !f.fl && f.p >= 0.42) { f.fl = true; slit.detPulse = 1; }
+      if (f.p >= 1) { addSlitHit(f.tx); slit.flying.splice(i, 1); }
+    }
+  }
+
+  function renderWave(rw, rh, s1f, s2f) {
+    const bw = waveBuf.width, bh = waveBuf.height, d = waveImg.data;
+    const k = 0.24 + (slit.U - 50) / 450 * 0.36, wt = deck.globalTime * 6.8;
+    const y1 = s1f * bh, y2 = s2f * bh, asp = rw / Math.max(1, rh);
+    for (let y = 0; y < bh; y++) {
+      const dy1_2 = (y - y1) * (y - y1), dy2_2 = (y - y2) * (y - y2);
+      for (let x = 0; x < bw; x++) {
+        const dx = x * asp * (bh / bw) + 1.5, dx2 = dx * dx;
+        const r1 = Math.sqrt(dx2 + dy1_2), w1 = Math.sin(k * r1 - wt) / (1 + r1 * 0.012);
+        let r = 29, g = 78, b = 216, a = 0;
+        if (slit.mode === 'two') {
+          const r2 = Math.sqrt(dx2 + dy2_2), w2 = Math.sin(k * r2 - wt) / (1 + r2 * 0.012);
+          const sum = (w1 + w2) * 0.5, cr = Math.max(0, sum);
+          a = Math.min(142, sum * sum * 116 + cr * 44);
+        } else if (slit.mode === 'one') {
+          const cr = Math.max(0, w1); a = Math.min(96, w1 * w1 * 72 + cr * 34);
+        } else {
+          const r2 = Math.sqrt(dx2 + dy2_2), w2 = Math.sin(k * r2 - wt * 1.13 + 1.7) / (1 + r2 * 0.012);
+          const c1 = Math.max(0, w1), c2 = Math.max(0, w2), sc = c1 + c2 + 1e-6;
+          r = (29 * c1 + 107 * c2) / sc; g = (78 * c1 + 47 * c2) / sc; b = (216 * c1 + 217 * c2) / sc;
+          a = Math.min(108, (c1 + c2) * 60);
+        }
+        const idx = (y * bw + x) * 4;
+        d[idx] = r; d[idx + 1] = g; d[idx + 2] = b; d[idx + 3] = a;
+      }
+    }
+    waveCtx.putImageData(waveImg, 0, 0);
+  }
+
+  function drawSlit() {
+    const padTop = 196, stageH = 720, cy = padTop + stageH / 2;
+    const gunX = 136, barrierX = 520, screenX = 1145, screenW = 196, graphX = 1388, graphW = 452;
+    const s1Y = cy - slit.sepAnim / 2, s2Y = cy + slit.sepAnim / 2;
+    const mapY = x => cy - (x / SLIT_XR) * (stageH * 0.46);
+    const l = H / Math.sqrt(2 * ME * QE * slit.U);
+    const dx = slit.D * l / slit.d;
+
+    // 左上角实时公式角标
+    ctx.textAlign = 'left';
+    ctx.fillStyle = COL.soft; ctx.font = `600 17px ${SANS}`;
+    ctx.fillText('德布罗意波长 λ = h / √(2meU)', 74, 134);
+    ctx.fillText('条纹间距 Δx = Dλ / d', 400, 134);
+    ctx.fillText('叠加规律', 690, 134);
+    ctx.fillStyle = COL.cobalt; ctx.font = `700 28px ${MATH}`;
+    ctx.fillText(`${(l * 1e12).toFixed(1)} pm`, 74, 170);
+    ctx.fillStyle = slit.mode === 'two' ? COL.vermilion : COL.crimson;
+    ctx.fillText(slit.mode === 'two' ? `${(dx * 1e6).toFixed(1)} μm` : '无干涉条纹', 400, 170);
+    ctx.fillStyle = COL.ink; ctx.font = `700 24px ${MATH}`;
+    ctx.fillText(slit.mode === 'two' ? '|ψ₁ + ψ₂|²' : slit.mode === 'one' ? '|ψ₁|²' : '|ψ₁|² + |ψ₂|²', 690, 170);
+
+    // 实时 2D 干涉波场
+    ctx.save();
+    ctx.beginPath(); ctx.rect(gunX + 42, padTop, barrierX - gunX - 46, stageH); ctx.clip();
+    const lamPx = 20 + (500 - slit.U) / 450 * 28, ph = (deck.globalTime * 80) % lamPx;
+    for (let x = gunX + 42 + ph; x < barrierX; x += lamPx) {
+      const lg = ctx.createLinearGradient(x - 8, cy, x + 8, cy);
+      lg.addColorStop(0, 'rgba(29,78,216,0)'); lg.addColorStop(0.5, 'rgba(29,78,216,0.22)'); lg.addColorStop(1, 'rgba(29,78,216,0)');
+      ctx.fillStyle = lg; ctx.fillRect(x - 8, cy - 135, 16, 270);
+    }
+    ctx.restore();
+
+    const fw = screenX - barrierX - 14;
+    renderWave(fw, stageH, (s1Y - padTop) / stageH, (s2Y - padTop) / stageH);
+    ctx.save(); ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(waveBuf, barrierX + 6, padTop, fw, stageH);
+    ctx.restore();
+
+    // 电子枪
+    ctx.fillStyle = '#FFFFFF'; ctx.strokeStyle = '#334155'; ctx.lineWidth = 2.2;
+    ctx.beginPath(); ctx.roundRect(gunX - 36, cy - 40, 72, 80, 10); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = COL.vermilion; ctx.fillRect(gunX + 34, cy - 14, 12, 28);
+    ctx.fillStyle = COL.soft; ctx.font = `600 18px ${SANS}`; ctx.textAlign = 'center';
+    ctx.fillText('电子枪', gunX, cy + 66);
+
+    // 双缝板
+    const gap = 11;
+    ctx.fillStyle = COL.ink;
+    ctx.fillRect(barrierX - 6, padTop, 12, (s1Y - gap) - padTop);
+    ctx.fillRect(barrierX - 6, s1Y + gap, 12, (s2Y - gap) - (s1Y + gap));
+    ctx.fillRect(barrierX - 6, s2Y + gap, 12, (padTop + stageH) - (s2Y + gap));
+
+    if (slit.shutterAnim > 0.02) {
+      ctx.fillStyle = COL.vermilion;
+      ctx.fillRect(barrierX - 9, s2Y - gap - 4, 18, (gap * 2 + 8) * slit.shutterAnim);
+    }
+    if (slit.mode === 'which') {
+      const p = Math.max(slit.detPulse, 0.35 + 0.35 * Math.sin(deck.globalTime * 7));
+      ctx.fillStyle = COL.plum; ctx.beginPath(); ctx.roundRect(barrierX + 14, s1Y - 34, 24, 18, 4); ctx.fill();
+      ctx.strokeStyle = `rgba(107,47,217,${0.25 + p * 0.7})`; ctx.lineWidth = 2.4;
+      ctx.beginPath(); ctx.arc(barrierX + 26, s1Y - 8, 12 + p * 16, 0.15, Math.PI - 0.15); ctx.stroke();
+    }
+
+    // 飞行电子
+    const getP = (f, pv) => {
+      const sy = f.top ? s1Y : s2Y;
+      if (pv < 0.42) { const u = pv / 0.42; return [gunX + 44 + u * (barrierX - gunX - 44), cy + u * (sy - cy)]; }
+      const u = (pv - 0.42) / 0.58;
+      return [barrierX + u * (screenX - barrierX), sy + u * (mapY(f.tx) - sy)];
+    };
+    for (const f of slit.flying) {
+      const [ex, ey] = getP(f, f.p), [tx, ty] = getP(f, Math.max(0, f.p - 0.08));
+      const tg = ctx.createLinearGradient(tx, ty, ex, ey);
+      tg.addColorStop(0, 'rgba(29,78,216,0)'); tg.addColorStop(1, 'rgba(29,78,216,0.78)');
+      ctx.strokeStyle = tg; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.moveTo(tx, ty); ctx.lineTo(ex, ey); ctx.stroke();
+      ctx.fillStyle = COL.cobaltDark; ctx.beginPath(); ctx.arc(ex, ey, 4.5, 0, Math.PI * 2); ctx.fill();
+    }
+
+    // 探测屏底片
+    ctx.fillStyle = '#FFFFFF'; ctx.strokeStyle = COL.hair; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.roundRect(screenX, padTop, screenW, stageH, 8); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = COL.soft; ctx.font = `600 17px ${SANS}`; ctx.textAlign = 'center';
+    ctx.fillText(`探测屏 (${slit.hits.length.toLocaleString()})`, screenX + screenW / 2, padTop - 12);
+    ctx.fillText('理论概率密度 |ψ(x)|²', graphX + graphW / 2, padTop - 12);
+
+    ctx.save();
+    ctx.beginPath(); ctx.roundRect(screenX + 2, padTop + 2, screenW - 4, stageH - 4, 6); ctx.clip();
+    ctx.fillStyle = 'rgba(29,78,216,0.52)';
+    for (let i = 0; i < slit.hits.length; i++) {
+      const h = slit.hits[i];
+      ctx.fillRect(screenX + 10 + h[1] * (screenW - 20) - 1.5, mapY(h[0]) - 1.5, 3.2, 3.2);
+    }
+    for (let i = Math.max(0, slit.hits.length - 12); i < slit.hits.length; i++) {
+      const h = slit.hits[i], age = Math.max(0, deck.globalTime - h[2]);
+      if (age > 0.42) continue;
+      ctx.strokeStyle = `rgba(201,74,41,${1 - age / 0.42})`; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(screenX + 10 + h[1] * (screenW - 20), mapY(h[0]), 3.5 + age * 16, 0, Math.PI * 2); ctx.stroke();
+    }
+    ctx.restore();
+
+    // 右侧无框 |ψ|² 曲线 + 直方图
+    const uw = graphW - 24, peak = slit.mode === 'two' ? 1.0 : slit.mode === 'which' ? 0.5 : 0.25;
+    ctx.strokeStyle = COL.hair; ctx.lineWidth = 1.8;
+    ctx.beginPath(); ctx.moveTo(graphX, padTop); ctx.lineTo(graphX, padTop + stageH); ctx.stroke();
+
+    if (slit.hits.length > 0) {
+      ctx.fillStyle = 'rgba(29,78,216,0.20)';
+      const bh = (stageH * 0.92) / BINS;
+      for (let b = 0; b < BINS; b++) {
+        if (!slit.bins[b]) continue;
+        const xv = -SLIT_XR + (b + 0.5) / BINS * (2 * SLIT_XR);
+        ctx.fillRect(graphX + 2, mapY(xv) - bh / 2, (slit.bins[b] / slit.maxBin) * uw * peak, Math.max(2, bh - 1));
+      }
+    }
+    if (slit.locked) {
+      ctx.save(); ctx.strokeStyle = COL.plum; ctx.lineWidth = 2.6; ctx.setLineDash([7, 6]);
+      ctx.beginPath();
+      slit.locked.forEach((pt, i) => { const px = graphX + 2 + pt.v * uw, py = mapY(pt.x); i ? ctx.lineTo(px, py) : ctx.moveTo(px, py); });
+      ctx.stroke(); ctx.restore();
+      ctx.fillStyle = COL.plum; ctx.font = `600 16px ${SANS}`; ctx.textAlign = 'right';
+      ctx.fillText(`对比虚线：${slit.lockedLbl}`, graphX + graphW, padTop + 22);
+    }
+    ctx.strokeStyle = COL.vermilion; ctx.lineWidth = 3.6;
+    ctx.beginPath();
+    for (let i = 0; i <= 240; i++) {
+      const x = -SLIT_XR + 2 * SLIT_XR * i / 240;
+      const px = graphX + 2 + slitI(x) * uw, py = mapY(x);
+      i ? ctx.lineTo(px, py) : ctx.moveTo(px, py);
+    }
+    ctx.stroke();
+  }
+
+  // =========================================================================
+  // STEP 4: 单缝衍射与不确定关系（直接捏合单缝）
+  // =========================================================================
+  function stepUncert(dt) {
+    if (deck.autoPlay) {
+      // 自动演播时，平滑演示“宽缝 → 极窄缝”的动态压缩
+      const u = easeIO((deck.stepTime - 1.5) / 4.2);
+      const targetA = (0.45 - u * 0.37) * 1e-6;
+      if (Math.abs(targetA - uncert.a) > 0.004e-6) {
+        uncert.a = targetA;
+        $('uA').value = (uncert.a * 1e6).toFixed(2);
+        $('uAV').textContent = `${(uncert.a * 1e6).toFixed(2)} μm`;
+        buildUncertCDF();
+      }
+    }
+    const tg = 10 + ((uncert.a * 1e6 - 0.06) / 0.49) * 74;
+    uncert.gapAnim += (tg - uncert.gapAnim) * Math.min(1, dt * 12);
+    uncert.normX += ((uncert.a * 1e6 - 0.06) / 0.49 - uncert.normX) * Math.min(1, dt * 10);
+    uncert.normP += (Math.min(1, 0.06 / (uncert.a * 1e6)) - uncert.normP) * Math.min(1, dt * 10);
+
+    uncert.acc += 280 * dt;
+    const n = Math.min(180, Math.floor(uncert.acc)); uncert.acc -= n;
+    for (let i = 0; i < n; i++) {
+      const tx = sampleUncert();
+      if (uncert.flying.length < 40 && Math.random() < 0.14) uncert.flying.push({ p: 0, spd: 1.5 + Math.random() * 0.45, tx, off: (Math.random() - 0.5) * 1.5 });
+      else { if (uncert.hits.length >= 16000) uncert.hits.shift(); uncert.hits.push([tx, Math.random()]); }
+    }
+    for (let i = uncert.flying.length - 1; i >= 0; i--) {
+      const f = uncert.flying[i]; f.p += f.spd * dt;
+      if (f.p >= 1) { if (uncert.hits.length >= 16000) uncert.hits.shift(); uncert.hits.push([f.tx, Math.random()]); uncert.flying.splice(i, 1); }
+    }
+  }
+  function drawUncert() {
+    const padTop = 196, stageH = 720, cy = padTop + stageH / 2;
+    const barrierX = 520, screenX = 1145, screenW = 196, graphX = 1388, graphW = 452;
+    const mapY = x => cy - (x / UNCERT_XR) * (stageH * 0.46);
+    const gh = uncert.gapAnim;
+    const l = H / Math.sqrt(2 * ME * QE * uncert.U);
+    const x1 = Math.min(UNCERT_XR, l / uncert.a);
+    const yTop = mapY(x1), yBot = mapY(-x1);
+
+    // 左上角不确定关系公式与动态条
+    ctx.textAlign = 'left';
+    ctx.fillStyle = COL.ink; ctx.font = `italic 700 42px ${MATH}`;
+    ctx.fillText('Δx · Δp_x ≥ ħ / 2', 74, 166);
+
+    // 衍射锥 + 流动柱面波
+    const cg = ctx.createLinearGradient(barrierX, cy, screenX, cy);
+    cg.addColorStop(0, 'rgba(29,78,216,0.16)'); cg.addColorStop(1, 'rgba(29,78,216,0.02)');
+    ctx.save();
+    ctx.beginPath(); ctx.moveTo(barrierX, cy - gh); ctx.lineTo(screenX, yTop); ctx.lineTo(screenX, yBot); ctx.lineTo(barrierX, cy + gh); ctx.closePath();
+    ctx.fillStyle = cg; ctx.fill(); ctx.clip();
+    const lamPx = 22, ph = (deck.globalTime * 86) % lamPx;
+    for (let r = ph; r < 800; r += lamPx) {
+      ctx.strokeStyle = `rgba(29,78,216,${Math.max(0.05, 0.36 * (1 - r / 800))})`; ctx.lineWidth = 2.6;
+      ctx.beginPath(); ctx.arc(barrierX, cy, r, -Math.PI * 0.49, Math.PI * 0.49); ctx.stroke();
+    }
+    ctx.restore();
+
+    // 入射波
+    ctx.save();
+    ctx.beginPath(); ctx.rect(86, cy - gh, barrierX - 86, gh * 2);
+    ctx.fillStyle = 'rgba(29,78,216,0.08)'; ctx.fill(); ctx.clip();
+    for (let x = 86 + ph; x < barrierX; x += lamPx) {
+      ctx.strokeStyle = 'rgba(29,78,216,0.28)'; ctx.lineWidth = 2.4;
+      ctx.beginPath(); ctx.moveTo(x, cy - gh); ctx.lineTo(x, cy + gh); ctx.stroke();
+    }
+    ctx.restore();
+
+    for (const f of uncert.flying) {
+      const sy = cy + f.off * Math.max(4, gh * 0.55);
+      const pos = pv => pv < 0.36 ? [86 + (pv / 0.36) * (barrierX - 86), sy] : [barrierX + ((pv - 0.36) / 0.64) * (screenX - barrierX), sy + ((pv - 0.36) / 0.64) * (mapY(f.tx) - sy)];
+      const [ex, ey] = pos(f.p), [tx, ty] = pos(Math.max(0, f.p - 0.08));
+      ctx.strokeStyle = 'rgba(29,78,216,0.55)'; ctx.lineWidth = 2.6;
+      ctx.beginPath(); ctx.moveTo(tx, ty); ctx.lineTo(ex, ey); ctx.stroke();
+      ctx.fillStyle = COL.cobaltDark; ctx.beginPath(); ctx.arc(ex, ey, 4, 0, Math.PI * 2); ctx.fill();
+    }
+
+    // 单缝板 + 拖拽手柄
+    ctx.fillStyle = COL.ink;
+    ctx.fillRect(barrierX - 7, padTop, 14, (cy - gh) - padTop);
+    ctx.fillRect(barrierX - 7, cy + gh, 14, (padTop + stageH) - (cy + gh));
+    ctx.fillStyle = COL.vermilion;
+    ctx.beginPath(); ctx.roundRect(barrierX - 15, cy - gh - 6, 30, 10, 4); ctx.fill();
+    ctx.beginPath(); ctx.roundRect(barrierX - 15, cy + gh - 4, 30, 10, 4); ctx.fill();
+
+    // 左下角双条跷跷板（Δx vs Δpx）
+    const gx = 86, gy = 768, gw = 340;
+    ctx.fillStyle = '#FFFFFF'; ctx.strokeStyle = COL.hair; ctx.lineWidth = 1.6;
+    ctx.beginPath(); ctx.roundRect(gx - 18, gy - 24, gw + 36, 134, 10); ctx.fill(); ctx.stroke();
+    ctx.font = `600 18px ${SANS}`; ctx.textAlign = 'left';
+    ctx.fillStyle = COL.cobalt; ctx.fillText(`位置不确定度 Δx = ${(uncert.a * 1e6).toFixed(2)} μm`, gx, gy + 4);
+    ctx.fillStyle = COL.paperDeep; ctx.fillRect(gx, gy + 16, gw, 14);
+    ctx.fillStyle = COL.cobalt; ctx.fillRect(gx, gy + 16, Math.max(14, gw * uncert.normX), 14);
+
+    ctx.fillStyle = COL.vermilion; ctx.fillText(`横向动量展宽 Δpx`, gx, gy + 64);
+    ctx.fillStyle = COL.paperDeep; ctx.fillRect(gx, gy + 76, gw, 14);
+    ctx.fillStyle = COL.vermilion; ctx.fillRect(gx, gy + 76, Math.max(18, gw * uncert.normP), 14);
+
+    // 探测屏与 sinc² 曲线
+    ctx.fillStyle = '#FFFFFF'; ctx.strokeStyle = COL.hair; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.roundRect(screenX, padTop, screenW, stageH, 8); ctx.fill(); ctx.stroke();
+    ctx.save();
+    ctx.beginPath(); ctx.roundRect(screenX + 2, padTop + 2, screenW - 4, stageH - 4, 6); ctx.clip();
+    ctx.fillStyle = 'rgba(29,78,216,0.48)';
+    for (let i = 0; i < uncert.hits.length; i++) {
+      const h = uncert.hits[i]; ctx.fillRect(screenX + 10 + h[1] * (screenW - 20), mapY(h[0]), 3, 3);
+    }
+    ctx.restore();
+
+    ctx.strokeStyle = COL.vermilion; ctx.lineWidth = 2.6;
+    ctx.beginPath(); ctx.moveTo(screenX - 16, yTop); ctx.lineTo(screenX - 30, yTop); ctx.lineTo(screenX - 30, yBot); ctx.lineTo(screenX - 16, yBot); ctx.stroke();
+    ctx.fillStyle = COL.vermilion; ctx.font = `700 19px ${SANS}`; ctx.textAlign = 'right';
+    ctx.fillText('中央亮纹 ∝ Δpx', screenX - 40, cy + 6);
+
+    ctx.strokeStyle = COL.hair; ctx.lineWidth = 1.8;
+    ctx.beginPath(); ctx.moveTo(graphX, padTop); ctx.lineTo(graphX, padTop + stageH); ctx.stroke();
+    ctx.strokeStyle = COL.vermilion; ctx.lineWidth = 3.6;
+    ctx.beginPath();
+    const uw = graphW - 24;
+    for (let i = 0; i <= 240; i++) {
+      const x = -UNCERT_XR + 2 * UNCERT_XR * i / 240;
+      const px = graphX + 2 + uncertI(x) * uw, py = mapY(x);
+      i ? ctx.lineTo(px, py) : ctx.moveTo(px, py);
+    }
+    ctx.stroke();
+  }
+
+  // =========================================================================
+  // STEP 5: 终章 · 波粒二象性（双联画对比收束）
+  // =========================================================================
+  function stepDuality(dt) {
+    dualityAcc += 2.6 * dt;
+    while (dualityAcc >= 1) {
+      dualityAcc -= 1;
+      dualityOne.push([sampleSlit(), Math.random(), deck.stepTime]);
+      if (dualityOne.length > 35) dualityOne.shift();
+    }
+  }
+  function drawDuality() {
+    const a = easeOut(deck.stepTime / 0.8);
+    ctx.save(); ctx.globalAlpha = a;
+
+    ctx.fillStyle = COL.ink; ctx.font = `700 62px ${SERIF}`; ctx.textAlign = 'center';
+    ctx.fillText('粒子性 · 与 · 波动性的统一', W / 2, 224);
+
+    // 左联：单个随机事件
+    const lx = 110, rx = 1010, py = 285, pw = 800, ph = 520;
+    ctx.fillStyle = '#FFFFFF'; ctx.strokeStyle = COL.hair; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.roundRect(lx, py, pw, ph, 12); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.roundRect(rx, py, pw, ph, 12); ctx.fill(); ctx.stroke();
+
+    ctx.textAlign = 'left';
+    ctx.fillStyle = COL.cobalt; ctx.font = `700 26px ${SANS}`;
+    ctx.fillText('个体事件：粒子性', lx + 32, py + 52);
+    ctx.fillStyle = COL.soft; ctx.font = `500 19px ${SANS}`;
+    ctx.fillText('每次探测只出现一个局部亮点，落点不可预测', lx + 32, py + 86);
+
+    ctx.fillStyle = COL.vermilion; ctx.font = `700 26px ${SANS}`;
+    ctx.fillText('群体统计：波动性', rx + 32, py + 52);
+    ctx.fillStyle = COL.soft; ctx.font = `500 19px ${SANS}`;
+    ctx.fillText('大量电子累积后，空间分布严格服从 |ψ(x)|²', rx + 32, py + 86);
+
+    // 左图逐个落点
+    for (const d of dualityOne) {
+      const x = lx + pw / 2 + (d[0] / SLIT_XR) * (pw * 0.43);
+      const y = py + 125 + d[1] * (ph - 165);
+      const age = Math.max(0, deck.stepTime - d[2]);
+      ctx.fillStyle = COL.cobalt; ctx.beginPath(); ctx.arc(x, y, 5, 0, Math.PI * 2); ctx.fill();
+      if (age < 0.7) {
+        ctx.strokeStyle = `rgba(201,74,41,${1 - age / 0.7})`; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.arc(x, y, 6 + age * 28, 0, Math.PI * 2); ctx.stroke();
+      }
+    }
+
+    // 右图 6500 电子干涉条纹 + |ψ|² 叠加曲线
+    ctx.fillStyle = 'rgba(29,78,216,0.34)';
+    for (let i = 0; i < dualityMany.length; i++) {
+      const d = dualityMany[i];
+      const x = rx + pw / 2 + (d[0] / SLIT_XR) * (pw * 0.43);
+      const y = py + 125 + d[1] * (ph - 165);
+      ctx.fillRect(x - 1.2, y - 1.2, 2.4, 2.4);
+    }
+    ctx.strokeStyle = COL.vermilion; ctx.lineWidth = 3.5;
+    ctx.beginPath();
+    for (let i = 0; i <= 240; i++) {
+      const xv = -SLIT_XR + 2 * SLIT_XR * i / 240;
+      const x = rx + pw / 2 + (xv / SLIT_XR) * (pw * 0.43);
+      const y = py + ph - 36 - slitI(xv, 100, 1e-6, 'two') * 290;
+      i ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
+    }
+    ctx.stroke();
+
+    // 居中连接符
+    ctx.fillStyle = COL.vermilion; ctx.font = `700 44px ${SERIF}`; ctx.textAlign = 'center';
+    ctx.fillText('⇒', W / 2, py + ph / 2 + 16);
+    ctx.restore();
+  }
+
+  // =========================================================================
+  // 鼠标画布直接拖拽（第 3 幕点下缝/拖双缝、第 4 幕捏单缝）
+  // =========================================================================
+  let dragging = null, dragY0 = 0, moved = false;
+  function toStageXY(e) {
+    const r = shell.getBoundingClientRect();
+    return [(e.clientX - r.left) / scale, (e.clientY - r.top) / scale];
+  }
+  cv.addEventListener('pointerdown', e => {
+    const [mx, my] = toStageXY(e);
+    dragY0 = my; moved = false;
+    const st = STEPS[deck.step].id;
+    if (st === 'slit') {
+      const cy = 196 + 360, s1 = cy - slit.sepAnim / 2, s2 = cy + slit.sepAnim / 2;
+      if (Math.hypot(mx - 520, my - s1) < 38) dragging = 'slitTop';
+      else if (Math.hypot(mx - 520, my - s2) < 38) dragging = 'slitBot';
+    } else if (st === 'uncert') {
+      if (Math.abs(mx - 520) < 42 && Math.abs(my - 556) < 130) dragging = 'uncert';
+    }
+  });
+  window.addEventListener('pointermove', e => {
+    if (!dragging) return;
+    const [, my] = toStageXY(e);
+    if (Math.abs(my - dragY0) > 6) moved = true;
+    const cy = 556;
+    if (dragging === 'slitTop' || dragging === 'slitBot') {
+      const half = clamp(Math.abs(my - cy), 18, 88);
+      slit.d = clamp(0.5 + ((half * 2 - 36) / 140) * 2.5, 0.5, 3.0) * 1e-6;
+      $('sd').value = (slit.d * 1e6).toFixed(2); $('sdV').textContent = `${(slit.d * 1e6).toFixed(2)} μm`;
+      buildSlitCDF(); clearSlit(); slit.ramp = 1400;
+    } else if (dragging === 'uncert') {
+      const half = clamp(Math.abs(my - cy), 10, 84);
+      uncert.a = clamp(0.06 + ((half - 10) / 74) * 0.49, 0.06, 0.55) * 1e-6;
+      $('uA').value = (uncert.a * 1e6).toFixed(2); $('uAV').textContent = `${(uncert.a * 1e6).toFixed(2)} μm`;
+      buildUncertCDF(); uncert.hits.length = 0;
+      for (let i = 0; i < 1000; i++) uncert.hits.push([sampleUncert(), Math.random()]);
+    }
+  });
+  window.addEventListener('pointerup', () => {
+    if (dragging === 'slitBot' && !moved) {
+      slit.mode = slit.mode === 'one' ? 'two' : 'one';
+      document.querySelectorAll('[data-s-mode]').forEach(b => b.classList.toggle('active', b.dataset.sMode === slit.mode));
+      buildSlitCDF(); clearSlit(); slit.ramp = 1600;
+    }
+    dragging = null;
+  });
+
+  // =========================================================================
+  // 控件与导航绑定
+  // =========================================================================
+  const dotsWrap = $('chDots');
+  STEPS.forEach((_, i) => {
+    const d = document.createElement('div');
+    d.className = 'ch-dot' + (i === 0 ? ' active' : '');
+    d.onclick = () => { deck.autoPlay = false; $('btnAuto').classList.remove('active'); goStep(i); };
+    dotsWrap.appendChild(d);
+  });
+
+  $('btnPrev').onclick = () => { deck.autoPlay = false; $('btnAuto').classList.remove('active'); goStep(deck.step - 1); };
+  $('btnNext').onclick = () => { deck.autoPlay = false; $('btnAuto').classList.remove('active'); goStep(deck.step + 1); };
+  $('btnAuto').onclick = () => {
+    deck.autoPlay = !deck.autoPlay;
+    $('btnAuto').classList.toggle('active', deck.autoPlay);
+    $('btnAuto').textContent = deck.autoPlay ? '⏸ 演播中' : '▶ 自动演播';
+    if (deck.autoPlay && deck.step === STEPS.length - 1) goStep(0);
+  };
+  $('btnSub').onclick = () => {
+    deck.showSub = !deck.showSub;
+    $('btnSub').classList.toggle('active', deck.showSub);
+    $('subtitleBar').classList.toggle('hidden', !deck.showSub);
+  };
+  $('btnFull').onclick = () => {
+    if (!document.fullscreenElement) document.documentElement.requestFullscreen?.();
+    else document.exitFullscreen?.();
+  };
+
+  // 自动隐藏底部演播栏（2.5 秒无操作自动收起，录屏零干扰）
+  let chromeTimer = setTimeout(() => $('chromeBar').classList.remove('visible'), 2500);
+  function wakeChrome() {
+    $('chromeBar').classList.add('visible');
+    clearTimeout(chromeTimer);
+    chromeTimer = setTimeout(() => $('chromeBar').classList.remove('visible'), 2500);
+  }
+  window.addEventListener('pointermove', e => { if (e.clientY > window.innerHeight - 100) wakeChrome(); });
+
+  function syncPhotoBtns() {
+    $('pLam').value = photo.lam; $('pLamV').textContent = `${photo.lam} nm`;
+    document.querySelectorAll('[data-p-mode]').forEach(b => {
+      const m = b.dataset.pMode;
+      const act = (m === 'red' && photo.lam >= 600) || (m === 'violet' && photo.lam < 500 && photo.volt > 0) || (m === 'stop' && photo.volt < 0);
+      b.classList.toggle('active', act);
+    });
+  }
+  document.querySelectorAll('[data-p-mode]').forEach(b => b.onclick = () => {
+    const m = b.dataset.pMode;
+    photo.photons.length = 0; photo.electrons.length = 0;
+    if (m === 'red') { photo.lam = 650; photo.intensity = 100; photo.volt = 1.5; }
+    else if (m === 'violet') { photo.lam = 400; photo.intensity = 70; photo.volt = 1.5; }
+    else { photo.lam = 400; photo.intensity = 75; photo.volt = -Number((HC_EV_NM / 400 - photo.W0).toFixed(2)); }
+    syncPhotoBtns();
+  });
+  $('pLam').oninput = e => { photo.lam = +e.target.value; photo.volt = 1.5; syncPhotoBtns(); };
+
+  document.querySelectorAll('[data-s-mode]').forEach(b => b.onclick = () => {
+    slit.mode = b.dataset.sMode;
+    document.querySelectorAll('[data-s-mode]').forEach(x => x.classList.toggle('active', x === b));
+    buildSlitCDF(); clearSlit(); slit.ramp = 1800;
+  });
+  $('sU').oninput = e => { slit.U = +e.target.value; $('sUV').textContent = `${slit.U} V`; buildSlitCDF(); clearSlit(); slit.ramp = 1200; };
+  $('sd').oninput = e => { slit.d = +e.target.value * 1e-6; $('sdV').textContent = `${(slit.d * 1e6).toFixed(2)} μm`; buildSlitCDF(); clearSlit(); slit.ramp = 1200; };
+  $('sLock').onclick = () => {
+    if (slit.locked) { slit.locked = null; $('sLock').textContent = '对比虚线'; return; }
+    const arr = []; for (let i = 0; i <= 240; i++) { const x = -SLIT_XR + 2 * SLIT_XR * i / 240; arr.push({ x, v: slitI(x) }); }
+    slit.locked = arr; slit.lockedLbl = `U=${slit.U}V, d=${(slit.d * 1e6).toFixed(2)}μm`;
+    $('sLock').textContent = '清除对比';
+  };
+
+  document.querySelectorAll('[data-u-mode]').forEach(b => b.onclick = () => {
+    deck.autoPlay = false; $('btnAuto').classList.remove('active');
+    document.querySelectorAll('[data-u-mode]').forEach(x => x.classList.toggle('active', x === b));
+    uncert.a = b.dataset.uMode === 'wide' ? 0.45e-6 : 0.08e-6;
+    $('uA').value = (uncert.a * 1e6).toFixed(2); $('uAV').textContent = `${(uncert.a * 1e6).toFixed(2)} μm`;
+    buildUncertCDF(); uncert.hits.length = 0;
+    for (let i = 0; i < 1600; i++) uncert.hits.push([sampleUncert(), Math.random()]);
+  });
+  $('uA').oninput = e => {
+    deck.autoPlay = false; $('btnAuto').classList.remove('active');
+    uncert.a = +e.target.value * 1e-6; $('uAV').textContent = `${(uncert.a * 1e6).toFixed(2)} μm`;
+    buildUncertCDF(); uncert.hits.length = 0;
+    for (let i = 0; i < 1000; i++) uncert.hits.push([sampleUncert(), Math.random()]);
+  };
+
+  // 键盘全局步进游标（← / → / Space / F）
+  window.addEventListener('keydown', e => {
+    if (e.target.tagName === 'INPUT') return;
+    if (e.key === 'ArrowRight' || e.key === ' ') { e.preventDefault(); $('btnNext').click(); }
+    else if (e.key === 'ArrowLeft') { e.preventDefault(); $('btnPrev').click(); }
+    else if (e.key === 'f' || e.key === 'F') $('btnFull').click();
+    else if (e.key >= '1' && e.key <= '5') { deck.autoPlay = false; $('btnAuto').classList.remove('active'); goStep(+e.key - 1); }
+  });
+
+  goStep(0);
+
+  let last = performance.now();
+  function loop(now) {
+    const dt = Math.max(0, Math.min(0.05, (now - last) / 1000));
+    last = now;
+    deck.globalTime += dt;
+    deck.stepTime += dt;
+
+    const st = STEPS[deck.step];
+    if (deck.autoPlay && deck.stepTime >= st.dur) {
+      if (deck.step < STEPS.length - 1) goStep(deck.step + 1);
+      else { deck.autoPlay = false; $('btnAuto').classList.remove('active'); $('btnAuto').textContent = '▶ 自动演播'; }
+    }
+
+    if (st.id === 'hook') stepHook(dt);
+    else if (st.id === 'photo') stepPhoto(dt);
+    else if (st.id === 'slit') stepSlit(dt);
+    else if (st.id === 'uncert') stepUncert(dt);
+    else stepDuality(dt);
+
+    drawEditorialBackdrop();
+    if (st.id === 'hook') drawHook();
+    else if (st.id === 'photo') drawPhoto();
+    else if (st.id === 'slit') drawSlit();
+    else if (st.id === 'uncert') drawUncert();
+    else drawDuality();
+
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>

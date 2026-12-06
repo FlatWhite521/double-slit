@@ -1,0 +1,191 @@
+/* 03-which · prefix: .wh- · 全部颜色与字体走 theme token */
+
+.wh-root {
+  position: absolute;
+  inset: 0;
+  padding: var(--stage-pad-y) var(--stage-pad-x);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 40px;
+  color: var(--text);
+  font-family: var(--font-body);
+}
+
+/* ── Steps 0 & 1: 左侧实景装置 Canvas + 右侧叠加规律 ── */
+.wh-grid {
+  display: grid;
+  grid-template-columns: 1.25fr 0.85fr;
+  gap: 56px;
+  align-items: center;
+  height: 760px;
+}
+
+.wh-canvas-card {
+  height: 760px;
+  overflow: hidden;
+  position: relative;
+}
+
+.wh-canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.wh-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+}
+
+.wh-kicker {
+  font-family: var(--font-mono);
+  font-size: 17px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--text-mute);
+}
+
+.wh-title {
+  font-family: var(--font-display-cn);
+  font-size: 82px;
+  font-weight: 700;
+  line-height: 1.08;
+  color: var(--text);
+  margin: 0;
+  animation: wh-wipe 780ms var(--ease-quart) both;
+}
+
+.wh-eq {
+  font-family: var(--font-display-en);
+  font-style: italic;
+  font-size: 46px;
+  color: var(--accent);
+  line-height: 1.2;
+  animation: rise-in 680ms var(--ease-quart) 160ms both;
+}
+
+.wh-crossed {
+  display: inline-block;
+  color: var(--text-faint);
+  text-decoration: line-through;
+  text-decoration-thickness: 3px;
+  margin-left: 12px;
+  font-size: 36px;
+}
+
+.wh-desc {
+  font-family: var(--font-body);
+  font-size: 26px;
+  line-height: 1.55;
+  color: var(--text-2);
+  margin: 0;
+  animation: rise-in 680ms var(--ease-quart) 260ms both;
+}
+
+.wh-stat-box {
+  padding: 24px 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  font-family: var(--font-mono);
+  font-size: 19px;
+  color: var(--text-mute);
+  animation: rise-in 680ms var(--ease-quart) 340ms both;
+}
+
+.wh-stat-row {
+  display: flex;
+  justify-content: space-between;
+  padding-top: 10px;
+}
+
+.wh-stat-row b {
+  color: var(--text);
+}
+
+/* ── Step 2: 终章双联画 + 波粒二象性 Hero ── */
+.wh-finale {
+  display: flex;
+  flex-direction: column;
+  gap: 36px;
+  height: 820px;
+  justify-content: center;
+}
+
+.wh-finale-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.wh-hero-word {
+  font-family: var(--font-display-cn);
+  font-size: 98px;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--text);
+  margin: 0;
+  animation: scale-in 820ms var(--ease-quart) both;
+}
+
+.wh-hero-sub {
+  font-family: var(--font-body);
+  font-size: 28px;
+  color: var(--text-2);
+  margin: 0;
+  animation: rise-in 700ms var(--ease-quart) 240ms both;
+}
+
+.wh-diptych {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 40px;
+  height: 440px;
+}
+
+.wh-dip-card {
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.wh-dip-canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.wh-regimes {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 24px;
+  animation: rise-in 700ms var(--ease-quart) 380ms both;
+}
+
+.wh-regime-item {
+  padding: 20px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.wh-regime-eq {
+  font-family: var(--font-display-en);
+  font-style: italic;
+  font-size: 30px;
+  color: var(--accent);
+}
+
+.wh-regime-label {
+  font-family: var(--font-body);
+  font-size: 20px;
+  color: var(--text-2);
+}
+
+@keyframes wh-wipe {
+  from { clip-path: inset(0 100% 0 0); }
+  to   { clip-path: inset(0 0 0 0); }
+}

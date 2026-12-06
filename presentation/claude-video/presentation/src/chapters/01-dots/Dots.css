@@ -1,0 +1,215 @@
+/* 01-dots · prefix: .dt- · 全部颜色与字体走 theme token */
+
+.dt-root {
+  position: absolute;
+  inset: 0;
+  padding: var(--stage-pad-y) var(--stage-pad-x);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  color: var(--text);
+  font-family: var(--font-body);
+}
+
+/* ── Step 0: 提问与三件套自绘装置 ── */
+.dt-intro {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 56px;
+}
+
+.dt-question-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.dt-question {
+  font-family: var(--font-display-cn);
+  font-size: 96px;
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: -0.025em;
+  color: var(--text);
+  margin: 0;
+  clip-path: inset(0 100% 0 0);
+  animation: dt-wipe-in 950ms var(--ease-quart) 120ms forwards;
+}
+
+.dt-specs {
+  display: flex;
+  align-items: center;
+  gap: 36px;
+  font-family: var(--font-mono);
+  font-size: 22px;
+  color: var(--text-mute);
+  opacity: 0;
+  animation: rise-in 680ms var(--ease-quart) 520ms forwards;
+}
+
+.dt-specs strong {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.dt-diagram-card {
+  padding: 44px 56px;
+  position: relative;
+  overflow: hidden;
+  opacity: 0;
+  animation: rise-in 780ms var(--ease-quart) 280ms forwards;
+}
+
+.dt-svg {
+  width: 100%;
+  height: 360px;
+}
+
+.dt-draw-path {
+  stroke-dasharray: 1200;
+  stroke-dashoffset: 1200;
+  animation: dt-stroke-draw 1400ms var(--ease-expo) 350ms forwards;
+}
+
+.dt-svg-label {
+  font-family: var(--font-body);
+  font-size: 22px;
+  font-weight: 600;
+  fill: var(--text-2);
+}
+
+.dt-svg-mono {
+  font-family: var(--font-mono);
+  font-size: 19px;
+  fill: var(--text-mute);
+}
+
+.dt-svg-accent {
+  font-family: var(--font-mono);
+  font-size: 20px;
+  font-weight: 600;
+  fill: var(--accent);
+}
+
+/* ── Steps 1..3: 实景演播舞台（Canvas 探测屏 + 直方图 + |ψ|²） ── */
+.dt-stage {
+  flex: 1;
+  display: grid;
+  grid-template-columns: 1fr 440px;
+  gap: 56px;
+  align-items: center;
+}
+
+.dt-canvas-panel {
+  position: relative;
+  height: 760px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.dt-canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.dt-side {
+  display: flex;
+  flex-direction: column;
+  gap: 32px;
+  height: 760px;
+  justify-content: center;
+}
+
+.dt-count-block {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.dt-caption {
+  font-family: var(--font-mono);
+  font-size: 18px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--text-mute);
+}
+
+.dt-count-num {
+  font-size: 112px;
+  line-height: 0.95;
+  color: var(--text);
+}
+
+.dt-phase-title {
+  font-family: var(--font-display-cn);
+  font-size: 86px;
+  font-weight: 700;
+  line-height: 1.05;
+  color: var(--accent);
+  margin: 0;
+  animation: scale-in 760ms var(--ease-quart) both;
+}
+
+.dt-phase-sub {
+  font-family: var(--font-body);
+  font-size: 26px;
+  line-height: 1.5;
+  color: var(--text-2);
+  margin: 0;
+  animation: rise-in 680ms var(--ease-quart) 180ms forwards;
+  opacity: 0;
+}
+
+.dt-formula-box {
+  padding: 24px 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  animation: dt-slide-up 700ms var(--ease-quart) 260ms both;
+}
+
+.dt-formula-math {
+  font-family: var(--font-display-en);
+  font-style: italic;
+  font-size: 30px;
+  color: var(--text);
+  letter-spacing: -0.01em;
+}
+
+.dt-meta-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-family: var(--font-mono);
+  font-size: 18px;
+  color: var(--text-mute);
+}
+
+.dt-meta-row {
+  display: flex;
+  justify-content: space-between;
+  padding-top: 10px;
+}
+
+.dt-meta-row b {
+  color: var(--text);
+  font-weight: 600;
+}
+
+@keyframes dt-wipe-in {
+  from { clip-path: inset(0 100% 0 0); }
+  to   { clip-path: inset(0 0 0 0); }
+}
+
+@keyframes dt-stroke-draw {
+  to { stroke-dashoffset: 0; }
+}
+
+@keyframes dt-slide-up {
+  from { opacity: 0; transform: translateY(28px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
